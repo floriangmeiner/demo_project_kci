@@ -3,7 +3,8 @@
 **Window:** Nov 2, 2026 to Jan 22, 2027, with the core milestone on Dec 18
 (moved from Dec 2 on Nov 26)
 
-**Status:** Slice 1 starting (last updated Nov 26, 2026)
+**Status:** Slice 1 in progress; the CAN smoke test, the MPU violation tests
+and the parts order are left (last updated Nov 28, 2026)
 
 **Approach:** minimize effort and maximize demo impact. Anything that doesn't
 support the demo video or a stated requirement in the posting is a candidate to
@@ -221,7 +222,7 @@ The CANopen module and the outputs' behavior on link loss are still open; see
 | Slice | Week of          | Focus                                   | Working days | Status      |
 | ----- | ---------------- | --------------------------------------- | ------------ | ----------- |
 | -     | Nov 2 to Nov 6   | CubeMX configuration, MPU, design docs  | -            | Done        |
-| 1     | Nov 26           | Bring-up and CAN smoke test             | 2            | Not started |
+| 1     | Nov 26           | Bring-up and CAN smoke test             | 2            | In progress |
 | 2     | Nov 30           | Unencrypted end-to-end                  | 3            | Not started |
 | 3     | Dec 7            | Secure link and link attacks            | 3 to 4       | Not started |
 | 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 3            | Not started |
@@ -254,8 +255,9 @@ The CANopen module and the outputs' behavior on link loss are still open; see
 - [x] Reflash the on-board ST-LINK with SEGGER's J-Link firmware, for flashing,
       RTT and SystemView over one USB cable. Done Nov 4: it shows as `J-Link
       STLink` (firmware V21), and J-Link Commander connects over SWD and
-      identifies the Cortex-M7. Flashing, RTT and SystemView aren't tested yet.
-      The J-Link Base (owned) isn't needed unless this fails.
+      identifies the Cortex-M7. Since tested: flashing (Nov 26), SystemView
+      over RTT and the virtual COM port, board to PC (both Nov 27). The J-Link
+      Base (owned) isn't needed.
 - [ ] At least two ATECC608 secure-element breakouts on I2C (Adafruit #4314 or
   SparkFun Qwiic ATECC608A). Supports P-256 only. Locking is permanent, so a
   configuration mistake can use up a chip.
@@ -347,7 +349,8 @@ Rules:
 ## Done so far (Nov 2 to Nov 6)
 
 - [x] Reflash the on-board ST-LINK with J-Link firmware. Done Nov 4: J-Link
-      Commander connects over SWD. Flashing, RTT and SystemView aren't tested.
+      Commander connects over SWD. Flashing, RTT, SystemView and the virtual
+      COM port were tested later, on Nov 26 and 27.
 - [x] Set up the Git repo and the `embedded_dev_tooling` submodule.
 - [x] Check on paper that the CAN pins are reachable and whether they clash with
       I2C. They are reachable and they do clash; see [Pin

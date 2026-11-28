@@ -264,7 +264,9 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       first took 1.05 ms because of ARP. An earlier test from a host on Wi-Fi
       took 2 to 5 ms with spikes up to 216 ms, which was the Wi-Fi link, not
       the board.
-- [ ] Confirm the virtual COM port passes data with the J-Link firmware.
+- [x] Confirm the virtual COM port passes data with the J-Link firmware. Done
+      Nov 27: the UART boot line arrives on `/dev/ttyACM0` intact. Board to PC
+      only; PC to board is tested with the console in Slice 2.
 - [x] Check the board's revision against the schematic. The sticker says
       `MB1191-B-04`, and the matching schematic is in
       [`MB1191_B-04/`](vendors/st_microelectronics/stm32f746g-disco/MB1191_B-04/mb1191-f746ngh6-b04-schematic.pdf).

@@ -20,7 +20,9 @@ console in Slice 2.
 
 USART1 is wired to the on-board ST-LINK, which now runs J-Link firmware and
 presents it to the laptop as a virtual COM port (`/dev/ttyACM0`). No extra
-wiring is needed: it goes over the same USB cable as the debugger.
+wiring is needed: it goes over the same USB cable as the debugger. The J-Link
+firmware's virtual COM port was confirmed to pass data, board to PC, on Nov
+27.
 
 The project already has SEGGER RTT for logging, so the UART needs its own reason
 to exist:

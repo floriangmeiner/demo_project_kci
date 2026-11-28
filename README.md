@@ -11,15 +11,16 @@ module over CAN, and sends that state to the Pi over an encrypted, authenticated
 Ethernet link. The Pi displays the state and can send commands back to set the
 module's outputs.
 
-**Status (Nov 26, 2026):** in progress. The core (encrypted link, link attacks
+**Status (Nov 28, 2026):** in progress. The core (encrypted link, link attacks
 and signed boot) is due Dec 18, 2026, and the full demo Jan 22, 2027. CAN,
 Ethernet, QSPI, the UART, the LEDs, the user button and the MPU are configured
 in CubeMX, and the generated code builds with no warnings. The on-board debugger
 runs J-Link firmware. The current build, with the MPU, fault reporting and an
 LD1 heartbeat, flashes and runs on the board, and answers pings over Ethernet
-in about 0.5 ms. No other application code exists yet, so everything below
-describes the planned design. See [PLAN.md](PLAN.md) for the schedule and [TODO.md](TODO.md) for open
-questions.
+in about 0.5 ms. It's traced with SEGGER SystemView, and sends a boot line over
+the UART to the virtual COM port. No other application code exists yet, so
+everything below describes the planned design. See [PLAN.md](PLAN.md) for the
+schedule and [TODO.md](TODO.md) for open questions.
 
 ## Documentation
 
