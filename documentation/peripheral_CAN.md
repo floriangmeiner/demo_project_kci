@@ -26,8 +26,112 @@ PB8 and PB9 also go to CN2 and the camera connector, with 2.7 kohm pull-ups to
 3.3 V. Both connectors stay empty, and the transceiver needs 3.3 V logic. See
 [Pin assignments](../PLAN.md#pin-assignments).
 
-The CANopen module must use the same bitrate. Its setting hasn't been confirmed
-yet. Other standard rates keep the same segments and change only the prescaler:
+## Transceiver
+
+The transceiver is a [Waveshare SN65HVD230 CAN
+Board](https://www.waveshare.com/sn65hvd230-can-board.htm), built around TI's
+SN65HVD230. Its schematic and TI's datasheet are in
+[`vendors/waveshare/SN65HVD230_CAN_board/`](../vendors/waveshare/SN65HVD230_CAN_board/).
+
+From the schematic (dated 2011; check the labels printed on your board):
+
+| Board pin | Signal | SN65HVD230 pin | Connect to |
+| --------- | ------ | -------------- | ---------- |
+| P1 pin 1 | CAN_TX | 1 (D, driver input) | `PB9`, CN7 pin 9 |
+| P1 pin 2 | CAN_RX | 4 (R, receiver output) | `PB8`, CN7 pin 10 |
+| P1 pin 3 | GND | 2 (GND) | GND, CN6 pin 6 |
+| P1 pin 4 | 3.3 V | 3 (VCC) | 3.3 V, CN6 pin 4 |
+| can1 pin 2 | CANH | 7 | The module's CANH |
+| can1 pin 1 | CANL | 6 | The module's CANL |
+
+What this means for the board:
+
+- **3.3 V logic, so it's safe on `PB8`.** The chip runs from the 3.3 V pin,
+  and its receiver output swings only to that supply. The datasheet limits the
+  D and R pins to VCC + 0.5 V.
+- **It has a 120 ohm terminator, R2, across CANH and CANL,** soldered in with
+  no jumper. So this board is one end of the bus, and the module's end needs
+  its own 120 ohm. With both, CANH to CANL measures about 60 ohm with the power
+  off.
+- **Slope control, not high-speed mode.** R1, 10 kohm from the Rs pin to
+  ground, slows the bus edges to about 15 V/µs, which reduces electrical
+  noise. The datasheet gives 70 to 125 ns of delay from D to the bus in this
+  mode, small next to the 2 µs bit at 500 kbit/s. Connecting Rs straight to
+  ground would give high-speed mode, which only matters near 1 Mbit/s.
+- **No standby control.** Rs is tied to ground through R1, so the
+  transceiver is always on. Standby would need Rs pulled up to 3.3 V.
+- **Vref (pin 5) isn't connected.** It's an optional VCC/2 reference output.
+
+## CANopen module
+
+The CANopen IO module is a Beckhoff BK5120 CANopen Bus Coupler with Bus
+Terminals. Manuals are in [`vendors/beckhoff/`](../vendors/beckhoff/), one
+folder per part; the coupler's is `bk5120/bk51x0en.pdf` (version 3.3.0), cited
+below as "the BK51x0 manual".
+
+### Hardware configuration
+
+Left to right, as built on Nov 28, 2026:
+
+| Position | Part | What it is | Channels |
+| -------- | ---- | ---------- | -------- |
+| 0 | BK5120 | CANopen Bus Coupler | - |
+| 1 to 3 | KL1002 (3×) | Digital input, 24 V DC | 2 each, 6 in total |
+| 4 | KL2012 | Digital output, 24 V DC, 0.5 A | 2 |
+| 5, 6 | KL2032 (2×) | Digital output, 24 V DC, 0.5 A | 2 each |
+| 7 | KL9100 | Potential feed terminal, 24 V DC | - |
+| 8 | KL4002 | Analog output, 0 to 10 V | 2 |
+| 9 | KL9010 | End terminal | - |
+
+That's 6 digital inputs, 6 digital outputs and 2 analog outputs. The order
+matters: the coupler maps the channels into its process data in the order the
+terminals sit on the rail, so changing it changes which bit is which.
+
+### Settings
+
+The BK5120 is set with 8 DIP switches, read only at power-up (BK51x0 manual,
+sections 4.2 and 4.3). Change them with the power off.
+
+| Switches | Sets | Set to | Value |
+| -------- | ---- | ------ | ----- |
+| 1 to 6 | Node ID, binary: switch 1 is 2^0, switch 6 is 2^5; 0 isn't allowed | Only switch 3 on | **Node ID 4** |
+| 7, 8 | Bitrate: 0 0 auto, 1 0 500 kbit/s, 0 1 250 kbit/s, 1 1 125 kbit/s | 7 on, 8 off | **500 kbit/s** |
+
+All 8 switches, 1 to 8: `0010 0010`. The bitrate matches CAN1's.
+
+| Item | Value | Source |
+| ---- | ----- | ------ |
+| Supply | 24 V DC (−15 % to +20 %), on the coupler's 24 V and 0 V terminals; the outputs and the KL4002 run from the power contacts, fed with 24 V | BK51x0 manual, technical data |
+| Bus connector | 5-pin open style: pin 2 CAN-L, pin 3 screen, pin 4 CAN-H, pin 1 CAN GND (optional), pin 5 unused | Section 3.3.3.9 |
+| Termination | None on the coupler. Beckhoff's ZS1052-3000 connector has a switchable one, but it's an option. **Fit a 120 ohm resistor across pins 2 and 4** | Section 3.3.3.9 and the BK5120 description |
+| CAN GND | Optional, as the bus connection is isolated. Connecting pin 1 to the STM32's GND gives both transceivers a common reference, which the manual recommends | Section 3.3.3.9 |
+| Profile | CiA 401 (DS401 version 1): digital inputs at `0x6000`, digital outputs at `0x6200`, analog outputs at `0x6411` | Object directory |
+| Heartbeat | Off by default: producer heartbeat time `0x1017` is 0. The coupler answers node guarding without setup | Object `0x1017` |
+
+### Frames to expect at node ID 4
+
+Default CANopen identifiers are a function code plus the node ID (BK51x0
+manual, default identifiers):
+
+| Frame | Direction | ID | Data |
+| ----- | --------- | -- | ---- |
+| Boot-up | Module to STM32, once at power-up | `0x704` | `00` |
+| NMT start ("go operational") | STM32 to all nodes | `0x000` | `01 04` (or `01 00` for all nodes) |
+| SDO request | STM32 to module | `0x604` | 8 bytes |
+| SDO response | Module to STM32 | `0x584` | 8 bytes |
+| TxPDO1, digital inputs (`0x6000`) | Module to STM32, when an input changes | `0x184` | 1 byte: inputs 1 to 6 |
+| RxPDO1, digital outputs (`0x6200`) | STM32 to module | `0x204` | 1 byte: outputs 1 to 6 |
+| RxPDO2, analog outputs (`0x6411`) | STM32 to module | `0x304` | 2 × 16 bits: KL4002 channels 1 and 2 |
+
+PDOs only flow once the module is operational, after NMT start. Inputs are
+sent when they change (event-driven, the default). Which bit belongs to which
+terminal channel follows the rail order above; confirm it on the bench.
+
+## Bitrate
+
+The CANopen module must use the same bitrate. The BK5120 is set to 500
+kbit/s; see [Settings](#settings-1). Other standard rates keep the same
+segments and change only the prescaler:
 
 | Bitrate    | Prescaler |
 | ---------- | --------- |

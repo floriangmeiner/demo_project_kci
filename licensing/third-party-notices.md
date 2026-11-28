@@ -108,6 +108,8 @@ requests from a rights holder will be honoured promptly.
 | `vendors/microchip/` | ATECC608A summary datasheet and application note | Microchip Technology Inc. |
 | `vendors/adafruit/` | ATECC608 breakout guide and schematic | Adafruit Industries |
 | `vendors/saiko_systems_ltd/` | ST-SD-uSDv2.0 manual | Saiko Systems Ltd. |
+| `vendors/beckhoff/` | Bus Coupler and Bus Terminal data sheets and manuals (BK5120, KL1002, KL2012, KL2032, KL4002, KL9010, KL9100) | Beckhoff Automation GmbH & Co. KG |
+| `vendors/waveshare/` | SN65HVD230 CAN Board schematic, and TI's SN65HVD23x datasheet | Waveshare Electronics (schematic), Texas Instruments (datasheet) |
 | `references/job_description/` | The Embedded Software Designer job posting | Kepler Communications Inc. |
 
 - **Annotated schematics:** the notes in the `*_annotated.pdf` and `.xopp`

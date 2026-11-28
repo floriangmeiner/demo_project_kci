@@ -88,9 +88,13 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       placement](documentation/peripheral_ETH.md#memory-placement).
 - [ ] **Where should the version counter live?** The options are the F7's OTP
       area or an ATECC608 monotonic counter.
-- [ ] **Which CANopen module is it, and how many DI and DO does it have?** The
-      plan assumes the standard CiA 401 I/O profile (inputs at `0x6000`, outputs
-      at `0x6200`). Confirm this in the module's manual.
+- [x] **Which CANopen module is it, and how many DI and DO does it have?**
+      Answered Nov 28: a Beckhoff BK5120 CANopen Bus Coupler with 3 × KL1002,
+      a KL2012, 2 × KL2032, a KL9100 feed terminal, a KL4002 and a KL9010 end
+      terminal: 6 digital inputs, 6 digital outputs and 2 analog outputs
+      (0 to 10 V). Its manual confirms the CiA 401 profile: inputs at
+      `0x6000`, outputs at `0x6200`, analog outputs at `0x6411`. See [CANopen
+      module](documentation/peripheral_CAN.md#canopen-module).
 - [ ] **What should the outputs do if the link drops?** Default until decided:
       turn them off after a timeout.
 - [ ] **Should the ATECC608 be locked, or demoed unlocked?** Locking is
@@ -280,9 +284,15 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
 - [ ] Check the ATECC608 breakout has pull-ups on SDA and SCL. If not, add 4.7
       kohm resistors to 3.3 V. The DISCO board only has a weak 47 kohm pull-up
       on `PC9`, and none on `PA8`.
-- [ ] Confirm the owned transceivers have 3.3 V logic.
-- [ ] Note the CANopen module's bitrate, node ID, supply voltage and
-      termination.
+- [x] Confirm the owned transceivers have 3.3 V logic. Done Nov 28, on paper:
+      it's a Waveshare SN65HVD230 CAN Board, and its schematic powers the
+      SN65HVD230 from the header's 3.3 V pin. See
+      [Transceiver](documentation/peripheral_CAN.md#transceiver).
+- [x] Note the CANopen module's bitrate, node ID, supply voltage and
+      termination. Done Nov 28: 500 kbit/s and node ID 4 (DIP switches
+      `0010 0010`), 24 V DC, and no terminator on the coupler, so a 120 ohm
+      resistor goes across its bus connector's pins 2 and 4. See
+      [Settings](documentation/peripheral_CAN.md#settings-1).
 - [ ] Measure the thread stacks and free heap once everything is running. See
       [Measuring stacks](documentation/middleware_RTOS.md#measuring-stacks).
       Heap measured Nov 27 with SystemView: 10,952 bytes free, and the lowest

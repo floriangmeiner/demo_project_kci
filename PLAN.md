@@ -93,8 +93,11 @@ Constraints on these pins:
 - PB8 and PB9 also go to the camera connector and CN2 (the I2C extension
   connector), so keep both empty.
 - The on-board pull-ups suit CAN, but use a transceiver with 3.3 V logic,
-  because a 5 V RXD output would drive PB8 against a pull-up to 3.3 V. The owned
-  transceivers' part number still needs checking.
+  because a 5 V RXD output would drive PB8 against a pull-up to 3.3 V. The
+  owned transceiver is a [Waveshare SN65HVD230 CAN
+  Board](https://www.waveshare.com/sn65hvd230-can-board.htm), which runs from
+  3.3 V, so it's safe. See
+  [Transceiver](documentation/peripheral_CAN.md#transceiver).
 
 ### ATECC608 wiring
 
@@ -273,10 +276,15 @@ The CANopen module and the outputs' behavior on link loss are still open; see
       firmware version is running. They use two spare general-purpose outputs,
       PI3 (D7) and PI2 (D8).
 - [x] A cheap logic analyzer (8-channel Saleae clone).
-- [x] CAN transceivers and CANopen IO module (owned). Still needs: 3.3 V logic
-      confirmed on the transceivers, 120 ohm terminators as required, and power
-      for the module. CAN1 is on CN7 pins 9 and 10; see [Pin
-      assignments](#pin-assignments).
+- [x] CAN transceivers and CANopen IO module (owned). The transceiver is a
+      Waveshare SN65HVD230 CAN Board: 3.3 V logic, confirmed from its
+      schematic on Nov 28, with a 120 ohm terminator on the board. The module
+      is a Beckhoff BK5120 coupler with 6 digital inputs, 6 digital outputs
+      and 2 analog outputs, set to node ID 4 at 500 kbit/s. Still needs: a
+      120 ohm terminator at the coupler, which has none, and its 24 V DC
+      supply. CAN1 is on CN7 pins 9 and 10; see [Pin
+      assignments](#pin-assignments) and [CANopen
+      module](documentation/peripheral_CAN.md#canopen-module).
 
 ### Software and tools (all free)
 

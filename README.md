@@ -42,7 +42,7 @@ schedule and [TODO.md](TODO.md) for open questions.
 | [lwIP middleware](documentation/middleware_LWIP.md)                         | lwIP threads, key settings and the CubeMX stack-size unit problem |
 | [lwIP call flow](references/lwIP_call_flow.md)                              | Sequence diagrams of the lwIP send and receive paths      |
 | [Ethernet peripheral](documentation/peripheral_ETH.md)                      | Ethernet settings, DMA tradeoffs, memory and caches       |
-| [CAN peripheral](documentation/peripheral_CAN.md)                           | CAN1 pins, bit timing, sample point and interrupts        |
+| [CAN peripheral](documentation/peripheral_CAN.md)                           | CAN1 pins, the SN65HVD230 transceiver board, bit timing, sample point and interrupts |
 | [QSPI peripheral](documentation/peripheral_QSPI.md)                         | QSPI settings, the flash size code, clock and pins        |
 | [UART peripheral](documentation/peripheral_UART.md)                         | What the UART is for, USART1 settings and DMA options        |
 | [GPIO peripheral](documentation/peripheral_GPIO.md)                         | GPIO pin settings and the LD1 wiring                      |

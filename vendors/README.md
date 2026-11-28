@@ -20,6 +20,8 @@ ownership of them and grants no rights to them.
 | `microchip/ATECC608A/` | ATECC608A summary datasheet, CryptoAuth debugging application note | Microchip Technology Inc. |
 | `adafruit/4314/` | ATECC608 breakout guide and schematic | Adafruit Industries |
 | `saiko_systems_ltd/` | ST-SD-uSDv2.0 adapter manual | Saiko Systems Ltd. |
+| `beckhoff/` | Documentation for the CANopen IO module, one folder per part: BK5120 (BK51x0 CANopen Bus Coupler manual), KL1002 (data sheet and KL1xxx manual), KL2012 and KL2032 (KL2xxx manual, in both folders), KL4002 (KL400x manual), KL9010 (data sheet), KL9100 (KL91xx/KL92xx data sheet) | Beckhoff Automation GmbH & Co. KG |
+| `waveshare/SN65HVD230_CAN_board/` | Waveshare SN65HVD230 CAN Board schematic; TI's SN65HVD23x datasheet (Rev. G), as Waveshare distributes it | Waveshare Electronics (schematic), Texas Instruments (datasheet) |
 
 **Annotated schematics.** The `*_annotated.pdf` files and the
 [Xournal++](https://xournalpp.github.io/) `.xopp` files add this project's notes
