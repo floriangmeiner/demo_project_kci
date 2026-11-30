@@ -54,6 +54,10 @@ What this means for the board:
   no jumper. So this board is one end of the bus, and the module's end needs
   its own 120 ohm. With both, CANH to CANL measures about 60 ohm with the power
   off.
+- **Never fit a jumper on the can1 header.** It's the bus connection, CANH on
+  pin 2 and CANL on pin 1, not a termination jumper. A jumper there shorts
+  CANH to CANL, bypassing R2 and taking down the whole bus. This happened on
+  Nov 29; see [Smoke test](#smoke-test).
 - **Slope control, not high-speed mode.** R1, 10 kohm from the Rs pin to
   ground, slows the bus edges to about 15 V/µs, which reduces electrical
   noise. The datasheet gives 70 to 125 ns of delay from D to the bus in this
@@ -192,8 +196,10 @@ Results on Nov 29, 2026:
 Problems found on the way:
 
 - **No loop from TX back to RX at first.** CAN1's last error code was "bit
-  dominant", and driving `PB9` low by hand left `PB8` high. That points at
-  the transceiver's wiring or power, not at the coupler. Fixed in the wiring.
+  dominant", and driving `PB9` low by hand left `PB8` high. The cause was a
+  jumper on the transceiver board's can1 header, which shorted CANH to CANL.
+  With the bus shorted, the transceiver can't drive a dominant level, so its
+  receiver always reads recessive. Removing the jumper fixed it.
 - **The boot-up frame came after the first 2 s timeout.** The coupler takes
   about 3.8 s to answer an NMT reset, so the timeout is now 10 s.
 - **The outputs didn't change, and no inputs arrived,** because the PDOs are

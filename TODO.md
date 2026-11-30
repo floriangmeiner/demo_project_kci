@@ -160,6 +160,27 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
     passing different settings on the command line, such as `FW_OPT=-O2`, run
     `make clean` first, or the build mixes old and new object files.
 
+### Tests
+
+- [ ] **How should the project test against regressions?** To consider
+      later. Recommendation from Nov 29: build the tests up one slice at a
+      time, each slice adding tests for what it built.
+  - **Build checks in CI** on every push: the normal and `FW_SYSVIEW=0`
+    builds, no new warnings in `app/`, and a flash and RAM budget.
+  - **Host unit tests** for logic that doesn't touch hardware: the packet
+    format, the replay window, CANopen encoding, and crypto against published
+    test vectors. Unity in plain C, with fff for fake HAL functions where
+    needed, run with `make test` locally and in CI.
+  - **Hardware tests** with pytest and pyserial: flash the board, read the
+    serial output, and check it. Locally with `make test-hw` first, then on
+    the Pi 5 as a self-hosted CI runner, with no runs for pull requests from
+    forks. The MPU tests and the CAN smoke test would be the first suites;
+    later slices add link replay attacks, signed boot and A/B recovery.
+  - **CAN loopback:** wire spare outputs back to the free inputs 1, 2 and 4,
+    so a test can set an output over CAN and check the input follows.
+  - **Later, only where bugs show a need:** on-target unit tests, static
+    analysis (cppcheck or clang-tidy) failing the build, and coverage.
+
 ### Repository
 
 - [x] **Should the repo be public?** Decided Nov 27: yes, all of it, so

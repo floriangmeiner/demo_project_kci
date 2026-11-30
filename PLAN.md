@@ -3,8 +3,8 @@
 **Window:** Nov 2, 2026 to Jan 22, 2027, with the core milestone on Dec 18
 (moved from Dec 2 on Nov 26)
 
-**Status:** Slice 1 in progress; the MPU violation tests and the parts order
-are left (last updated Nov 29, 2026)
+**Status:** Slice 1 in progress; only the MPU violation tests are left (last
+updated Nov 29, 2026)
 
 **Approach:** minimize effort and maximize demo impact. Anything that doesn't
 support the demo video or a stated requirement in the posting is a candidate to
@@ -263,11 +263,12 @@ The CANopen module and the outputs' behavior on link loss are still open; see
       Base (owned) isn't needed.
 - [ ] At least two ATECC608 secure-element breakouts on I2C (Adafruit #4314 or
   SparkFun Qwiic ATECC608A). Supports P-256 only. Locking is permanent, so a
-  configuration mistake can use up a chip.
+  configuration mistake can use up a chip. Ordered by Nov 29: three Adafruit
+  #4314, with STEMMA QT cables.
 - [ ] Saiko Systems ST-SD-uSDv2.0 SD-to-microSD adapter (Digi-Key
   3457-ST-SD-USDV2.0-ND), to bring `PC9` out of the microSD slot for the
   ATECC608's SDA, plus a 10-pin 0.1" header to solder to its J2. See [ATECC608
-  wiring](#atecc608-wiring).
+  wiring](#atecc608-wiring). Ordered by Nov 29.
 - [x] Breadboard, male-to-male and male-to-female jumper wires, 4.7 kohm
   pull-up resistors.
 - [x] I2C IMU (owned), wired to the Pi 5 only for the optional kernel driver.
@@ -280,9 +281,10 @@ The CANopen module and the outputs' behavior on link loss are still open; see
       Waveshare SN65HVD230 CAN Board: 3.3 V logic, confirmed from its
       schematic on Nov 28, with a 120 ohm terminator on the board. The module
       is a Beckhoff BK5120 coupler with 6 digital inputs, 6 digital outputs
-      and 2 analog outputs, set to node ID 4 at 500 kbit/s. Still needs: a
-      120 ohm terminator at the coupler, which has none, and its 24 V DC
-      supply. CAN1 is on CN7 pins 9 and 10; see [Pin
+      and 2 analog outputs, set to node ID 4 at 500 kbit/s. Powered from
+      24 V DC and working on the bus since Nov 29; see [Smoke
+      test](documentation/peripheral_CAN.md#smoke-test). CAN1 is on CN7 pins
+      9 and 10; see [Pin
       assignments](#pin-assignments) and [CANopen
       module](documentation/peripheral_CAN.md#canopen-module).
 
@@ -386,9 +388,10 @@ Rules:
 
 **Done when:** the board runs our code, and you know whether CAN works.
 
-- [ ] Order at least two ATECC608 breakouts and the ST-SD-uSDv2.0 adapter
+- [x] Order at least two ATECC608 breakouts and the ST-SD-uSDv2.0 adapter
       (Nov 26), the parts still unticked under [Materials](#materials). They're
-      needed in Slice 8, and shipping is the biggest schedule risk.
+      needed in Slice 8, and shipping is the biggest schedule risk. Ordered
+      from Digi-Key by Nov 29.
 - [x] Decide how the ATECC608 connects. Decided Nov 26: I2C3 on `PA8` and
       `PC9`, through the microSD adapter. See [ATECC608
       wiring](#atecc608-wiring).

@@ -29,6 +29,22 @@ Work still to be done goes in [TODO.md](../TODO.md), not here.
   at CN14. Then reopen `screen /dev/ttyACM0 115200`.
 - **Status:** Open. It's in SEGGER's J-Link OB firmware, not in this project.
 
+## CAN frames never acknowledged, last error "bit dominant"
+
+- **Seen:** Nov 29, 2026
+- **Symptom:** Every CAN frame goes unacknowledged. CAN1's last error code is
+  "bit dominant", and driving `PB9` (CAN TX) low by hand leaves `PB8` (CAN RX)
+  high.
+- **Cause:** A jumper on the Waveshare transceiver board's can1 header. That
+  header is the bus connection (CANH and CANL), not a termination jumper, so
+  the jumper shorted the bus. The transceiver can't drive a dominant level
+  into a short, so its receiver always reads recessive.
+- **Workaround:** Remove the jumper. The board's 120 ohm terminator, R2, is
+  soldered across the bus permanently and needs no jumper. With the power off,
+  CANH to CANL should measure about 60 ohm; close to 0 ohm means a short.
+- **Status:** Fixed. A wiring mistake, not a bug. See
+  [Transceiver](peripheral_CAN.md#transceiver).
+
 ## CANopen coupler ignores outputs and sends no inputs
 
 - **Seen:** Nov 29, 2026
