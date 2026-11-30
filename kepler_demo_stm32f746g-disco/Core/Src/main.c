@@ -28,6 +28,10 @@
 #include "trace.h"
 #include "log.h"
 #endif
+/* CAN smoke test, in app/; FW_SYSVIEW is only defined in our build */
+#ifdef FW_SYSVIEW
+#include "can_smoke.h"
+#endif
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -561,10 +565,14 @@ void StartDefaultTask(void *argument)
 void StartCanOpenTask(void *argument)
 {
   /* USER CODE BEGIN StartCanOpenTask */
-  /* Infinite loop */
+  /* CAN smoke test against the BK5120 coupler; never returns. Prints to
+   * /dev/ttyACM0. The CANopen master replaces it in Slice 5. */
+#ifdef FW_SYSVIEW
+  can_smoke_run(&hcan1, &huart1);
+#endif
   for(;;)
   {
-    osDelay(1);
+    osDelay(1000);
   }
   /* USER CODE END StartCanOpenTask */
 }

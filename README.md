@@ -11,15 +11,16 @@ module over CAN, and sends that state to the Pi over an encrypted, authenticated
 Ethernet link. The Pi displays the state and can send commands back to set the
 module's outputs.
 
-**Status (Nov 28, 2026):** in progress. The core (encrypted link, link attacks
+**Status (Nov 29, 2026):** in progress. The core (encrypted link, link attacks
 and signed boot) is due Dec 18, 2026, and the full demo Jan 22, 2027. CAN,
 Ethernet, QSPI, the UART, the LEDs, the user button and the MPU are configured
 in CubeMX, and the generated code builds with no warnings. The on-board debugger
 runs J-Link firmware. The current build, with the MPU, fault reporting and an
 LD1 heartbeat, flashes and runs on the board, and answers pings over Ethernet
 in about 0.5 ms. It's traced with SEGGER SystemView, and sends a boot line over
-the UART to the virtual COM port. No other application code exists yet, so
-everything below describes the planned design. See [PLAN.md](PLAN.md) for the
+the UART to the virtual COM port. A CAN smoke test drives the Beckhoff CANopen
+module's outputs and reads its inputs. No other application code exists yet,
+so everything below describes the planned design. See [PLAN.md](PLAN.md) for the
 schedule and [TODO.md](TODO.md) for open questions.
 
 ## Documentation
@@ -31,6 +32,7 @@ schedule and [TODO.md](TODO.md) for open questions.
 | [Build system](documentation/build_system.md)                               | Build and flash commands, tools, outputs and CubeMX regeneration |
 | [Build dependency map](documentation/build_dependency_map.md)               | Charts of how the makefiles, targets, files and variables connect |
 | [Tracing with SystemView](documentation/tracing_systemview.md)              | Recording threads and interrupts, logging, plotting and timing with SEGGER SystemView |
+| [Known issues](documentation/known_issues.md)                               | Behavior with a known cause, and how to work around it    |
 | [Boot](documentation/system_boot.md)                                               | The three programs, slots A and B, and boot checks        |
 | [Cryptography](documentation/system_cryptography.md)                               | What each cryptographic technique does and why it's used  |
 | [Memory](documentation/system_memory.md)                                           | Flash and RAM layout, and where keys and images live      |

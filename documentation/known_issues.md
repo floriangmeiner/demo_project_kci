@@ -1,0 +1,57 @@
+# Known Issues
+
+Behavior that looks like a bug but has a known cause, and how to work around
+it. Check here first when something stops working without a code change.
+
+Each entry has the same fields:
+
+- **Seen:** when it was first noticed.
+- **Symptom:** what you see.
+- **Cause:** why it happens, as far as it's known.
+- **Workaround:** what to do about it.
+- **Status:** open, fixed, or won't fix, and whose code it's in.
+
+Work still to be done goes in [TODO.md](../TODO.md), not here.
+
+## J-Link virtual COM port goes silent after the PC suspends
+
+- **Seen:** Nov 29, 2026
+- **Symptom:** No output on `/dev/ttyACM0`, not even the boot line after a
+  reset. The port still exists, nothing else has it open, and flashing and
+  SystemView still work over the same USB cable. The firmware is running
+  normally, and USART1 is transmitting.
+- **Cause:** On resume from suspend, the PC resets every USB device. The
+  kernel log shows lines like `usb 1-2.3: reset full-speed USB device`. The
+  J-Link OB firmware's virtual COM port doesn't recover from the reset, though
+  its debug interface does.
+- **Workaround:** Make the J-Link reconnect with `usbreset 1366:0105`. It
+  needs no sudo, and the board keeps power. Or unplug and replug the USB cable
+  at CN14. Then reopen `screen /dev/ttyACM0 115200`.
+- **Status:** Open. It's in SEGGER's J-Link OB firmware, not in this project.
+
+## CANopen coupler ignores outputs and sends no inputs
+
+- **Seen:** Nov 29, 2026
+- **Symptom:** The BK5120 is operational and acknowledges every frame, but
+  the output LEDs don't change, reading `0x6200` sub-index 1 back gives `0x00`,
+  and nothing arrives on `0x184`.
+- **Cause:** This coupler's PDOs are saved as synchronous (transmission type
+  1 in `0x1400` and `0x1800` sub-index 2). It applies outputs and sends its
+  inputs only when a SYNC arrives on `0x080`.
+- **Workaround:** Send a SYNC (ID `0x080`, no data) after the output frames,
+  as the smoke test does. Or set the transmission types to 255 over SDO. See
+  [CANopen
+  module](peripheral_CAN.md#frames-to-expect-at-node-id-4).
+- **Status:** Open until Slice 5 decides between SYNC and event-driven PDOs.
+  It's a setting in the coupler, not a bug.
+
+## CANopen coupler answers an NMT reset only after about 3.8 s
+
+- **Seen:** Nov 29, 2026
+- **Symptom:** After NMT reset communication, no boot-up frame arrives within
+  2 s. It does arrive later.
+- **Cause:** The BK5120 restarts its terminal bus before it reaches
+  pre-operational and sends its boot-up frame. Measured: 3.8 s.
+- **Workaround:** Wait at least 5 s for the boot-up frame. The smoke test
+  waits 10 s.
+- **Status:** Won't fix. It's how the coupler works.

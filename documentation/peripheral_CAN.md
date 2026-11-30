@@ -3,7 +3,8 @@
 How CAN1 is set up on the STM32F746G-DISCO to talk to the CANopen IO module.
 
 These values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`),
-and `MX_CAN1_Init` matches them. Nothing has been tested on hardware.
+and `MX_CAN1_Init` matches them. Tested on hardware on Nov 29, 2026: see
+[Smoke test](#smoke-test).
 
 ## Settings
 
@@ -85,7 +86,21 @@ Left to right, as built on Nov 28, 2026:
 
 That's 6 digital inputs, 6 digital outputs and 2 analog outputs. The order
 matters: the coupler maps the channels into its process data in the order the
-terminals sit on the rail, so changing it changes which bit is which.
+terminals sit on the rail, so changing it changes which bit is which. Input
+_n_ is bit _n_ − 1 of the input byte, and output _n_ is bit _n_ − 1 of the
+output byte (confirmed on Nov 29).
+
+What's wired to the inputs:
+
+| Input | Terminal | Bit | Wired to | Reads |
+| ----- | -------- | --- | -------- | ----- |
+| 3 | Second KL1002, channel 1 | `0x04` | Momentary push button | 1 while pressed |
+| 5 | Third KL1002, channel 1 | `0x10` | E-stop, normally closed contact | 1 at rest, 0 when pressed |
+| 6 | Third KL1002, channel 2 | `0x20` | E-stop, normally open contact | 0 at rest, 1 when pressed |
+
+The E-stop's two contacts always disagree when the wiring is sound: `0x10` at
+rest, `0x20` when pressed. Both on or both off means a broken wire or a stuck
+contact.
 
 ### Settings
 
@@ -115,17 +130,77 @@ manual, default identifiers):
 
 | Frame | Direction | ID | Data |
 | ----- | --------- | -- | ---- |
-| Boot-up | Module to STM32, once at power-up | `0x704` | `00` |
+| Boot-up | Module to STM32, at power-up and about 3.8 s after an NMT reset | `0x704` | `00` |
+| SYNC | STM32 to all nodes | `0x080` | None |
 | NMT start ("go operational") | STM32 to all nodes | `0x000` | `01 04` (or `01 00` for all nodes) |
 | SDO request | STM32 to module | `0x604` | 8 bytes |
 | SDO response | Module to STM32 | `0x584` | 8 bytes |
-| TxPDO1, digital inputs (`0x6000`) | Module to STM32, when an input changes | `0x184` | 1 byte: inputs 1 to 6 |
-| RxPDO1, digital outputs (`0x6200`) | STM32 to module | `0x204` | 1 byte: outputs 1 to 6 |
+| TxPDO1, digital inputs (`0x6000`) | Module to STM32, after each SYNC on this unit | `0x184` | 1 byte: inputs 1 to 6 |
+| RxPDO1, digital outputs (`0x6200`) | STM32 to module, applied at the next SYNC on this unit | `0x204` | 1 byte: outputs 1 to 6 |
 | RxPDO2, analog outputs (`0x6411`) | STM32 to module | `0x304` | 2 × 16 bits: KL4002 channels 1 and 2 |
 
-PDOs only flow once the module is operational, after NMT start. Inputs are
-sent when they change (event-driven, the default). Which bit belongs to which
-terminal channel follows the rail order above; confirm it on the bench.
+PDOs only flow once the module is operational, after NMT start. The manual's
+default is event-driven PDOs (transmission type 255): inputs are sent when they
+change, and outputs apply as they arrive. **This unit's PDOs are set to
+synchronous instead** (transmission type 1, saved in the coupler before it
+came to this project). It sends its inputs, and applies the outputs it has
+received, only when a SYNC arrives:
+
+| Object | Value read on Nov 29 | Meaning |
+| ------ | -------------------- | ------- |
+| `0x1400` sub-index 1 | `0x204` | RxPDO1 COB-ID, the default |
+| `0x1400` sub-index 2 | 1 | RxPDO1 applied at every SYNC |
+| `0x1600` | 1 object: `0x62000108` | RxPDO1 carries `0x6200` sub-index 1, 8 bits |
+| `0x1800` sub-index 1 | `0x184` | TxPDO1 COB-ID, the default |
+| `0x1800` sub-index 2 | 1 | TxPDO1 sent at every SYNC |
+| `0x1001` | 0 | Error register: no errors |
+
+So the CANopen master either sends SYNC regularly, or sets both transmission
+types to 255 over SDO. A change made over SDO lasts until the next reset,
+unless it's saved with object `0x1010`, which changes the coupler's
+configuration for good. Which one to use is still to decide; see
+[TODO.md](../TODO.md).
+
+### Smoke test
+
+`app/src/can_smoke.c`, run from `canOpenTask`, is a temporary test of the bus
+and the coupler. The CANopen master in Slice 5 replaces it. It prints each
+step and every frame to `/dev/ttyACM0` at 115200 8N1:
+
+1. Listens for 1 s.
+2. Sends NMT reset communication and waits up to 10 s for the boot-up frame.
+3. Reads the device type, the input and output counts, the RxPDO1 and
+   TxPDO1 settings, and the error register over SDO.
+4. Sends NMT start, then asks for the NMT state by node guarding.
+5. Then, every 500 ms: sends one output bit on RxPDO1, moving along the six
+   outputs, followed by a SYNC, and prints the inputs that come back. Every
+   10 s it also prints the CAN error counters and the NMT state, and reads
+   back the output byte the coupler holds.
+
+Results on Nov 29, 2026:
+
+| Check | Result |
+| ----- | ------ |
+| Boot-up after NMT reset communication | `0x704` `00`, after 3.8 s |
+| Device type (`0x1000`) | `0x000B0191`: CiA 401 with digital inputs, digital outputs and analog outputs |
+| Input bytes, output bytes, analog outputs | 1, 1 and 2 |
+| NMT state after start | Operational (`05`, then `85` with the toggle bit) |
+| Outputs | The coupler holds each value sent, and the output LEDs walk along the rail |
+| Inputs | The push button and both E-stop contacts show on `0x184` |
+| Errors | TEC and REC 0 throughout, no EMCY frames |
+
+Problems found on the way:
+
+- **No loop from TX back to RX at first.** CAN1's last error code was "bit
+  dominant", and driving `PB9` low by hand left `PB8` high. That points at
+  the transceiver's wiring or power, not at the coupler. Fixed in the wiring.
+- **The boot-up frame came after the first 2 s timeout.** The coupler takes
+  about 3.8 s to answer an NMT reset, so the timeout is now 10 s.
+- **The outputs didn't change, and no inputs arrived,** because the PDOs are
+  synchronous; see above. The test now sends a SYNC after each output frame.
+
+Inputs are only sampled at each SYNC, so with SYNC every 500 ms a short
+button press can be missed.
 
 ## Bitrate
 

@@ -11,7 +11,9 @@ generated code. DMA facts are from RM0385 Rev 9.
 at 115200 8N1 through the J-Link's virtual COM port, after both `make flash`
 and the reset button. To watch it, run `screen /dev/ttyACM0 115200` before
 resetting the board. Receiving and DMA aren't tested yet; they come with the
-console in Slice 2.
+console in Slice 2. If the port goes silent after the PC has been suspended,
+see [J-Link virtual COM port goes silent after the PC
+suspends](known_issues.md#j-link-virtual-com-port-goes-silent-after-the-pc-suspends).
 
 > **Open issue:** the purpose below is a proposal until it's agreed. The CubeMX
 > setup matches [Recommended setup](#recommended-setup).

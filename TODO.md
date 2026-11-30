@@ -97,6 +97,17 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       module](documentation/peripheral_CAN.md#canopen-module).
 - [ ] **What should the outputs do if the link drops?** Default until decided:
       turn them off after a timeout.
+- [ ] **Should the CANopen master send SYNC, or make the coupler's PDOs
+      event-driven?** The BK5120's PDOs are saved as synchronous
+      (transmission type 1). Sending SYNC leaves the coupler as it is, but
+      inputs are only sampled at each SYNC. Setting type 255 over SDO sends
+      inputs as they change; saving it with `0x1010` changes the coupler's
+      configuration for good. Decide before Slice 5. See [CANopen
+      module](documentation/peripheral_CAN.md#frames-to-expect-at-node-id-4).
+- [ ] **How should the E-stop be handled?** It's on inputs 5 (normally closed)
+      and 6 (normally open). Options: report it in telemetry only, or also
+      turn the outputs off in the firmware when it's pressed or when its two
+      contacts agree, which means a wiring fault.
 - [ ] **Should the ATECC608 be locked, or demoed unlocked?** Locking is
       permanent. The plan locks it, and [the threat
       model](documentation/system_threat_model.md#9-open-questions) still lists
@@ -222,9 +233,9 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       `tools/debug/flash_app.jlink` and the build in `build/app/`. Check that
       LD1 blinks, and that the Ozone project at its new path still opens the
       `.elf`. See [tools/debug/README.md](tools/debug/README.md).
-- [x] **Record with SystemView.** Done Nov 27. Recording works since Nov 27: about 985,000
-      events over 2 minutes, with the application name and version
-      (`8208283-dirty`) shown. See
+- [x] **Record with SystemView.** Done Nov 27. Recording works since Nov 27:
+      about 985,000 events over 2 minutes, with the application name and
+      version (`8208283-dirty`) shown. See
       [Recording](documentation/tracing_systemview.md#recording).
   - [x] All eight threads appear, and every interrupt shows by name.
   - [x] `defaultTask` runs every 500 ms: 0.500 000 106 s between runs, each

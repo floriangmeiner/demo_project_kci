@@ -3,8 +3,8 @@
 **Window:** Nov 2, 2026 to Jan 22, 2027, with the core milestone on Dec 18
 (moved from Dec 2 on Nov 26)
 
-**Status:** Slice 1 in progress; the CAN smoke test, the MPU violation tests
-and the parts order are left (last updated Nov 28, 2026)
+**Status:** Slice 1 in progress; the MPU violation tests and the parts order
+are left (last updated Nov 29, 2026)
 
 **Approach:** minimize effort and maximize demo impact. Anything that doesn't
 support the demo video or a stated requirement in the posting is a candidate to
@@ -422,12 +422,22 @@ Rules:
       Done Nov 27: a polled boot line from `defaultTask` arrives at 115200
       8N1, after flashing and after a reset. See
       [peripheral_UART.md](documentation/peripheral_UART.md).
-- [ ] CAN smoke test (timebox: 2 hours): confirm the transceiver has 3.3 V
+- [x] CAN smoke test (timebox: 2 hours): confirm the transceiver has 3.3 V
       logic, note the module's bitrate, node ID, supply voltage and
       termination, and exchange one frame with it. Use the logic analyzer on TX
       and RX if it fails. Record the result in the notes; it decides Slice 5.
+      Done Nov 29: passed, so Slice 5 goes ahead on CAN1. Boot-up, SDO reads,
+      NMT start, all six outputs and the inputs work with the BK5120, with no
+      bus errors. See [Smoke
+      test](documentation/peripheral_CAN.md#smoke-test).
 
 **Notes:**
+
+- The CAN smoke test found that the coupler's PDOs are synchronous: it applies
+  outputs and sends its inputs only when a SYNC arrives on `0x080`. Slice 5's
+  master has to send SYNC regularly, or set the PDOs to event-driven over SDO.
+  The coupler also takes about 3.8 s to answer an NMT reset.
+- `app/src/can_smoke.c` stays in `canOpenTask` until Slice 5 replaces it.
 
 ## Slice 2 (week of Nov 30): Unencrypted End-to-End
 
@@ -747,6 +757,11 @@ When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
 
+- **Nov 29, 2026:** The CAN smoke test passed against the Beckhoff BK5120:
+  boot-up, SDO reads, NMT start, outputs and inputs, with no bus errors. The
+  coupler's PDOs turned out to be synchronous, so the test sends a SYNC after
+  each output frame. A push button is on input 3 and an E-stop's two contacts
+  on inputs 5 and 6.
 - **Nov 27, 2026:** The UART works: a polled boot line from `defaultTask`
   arrives on `/dev/ttyACM0` through the J-Link's virtual COM port.
 - **Nov 27, 2026:** Chose SEGGER SystemView over plain RTT logging, for its
