@@ -4,7 +4,10 @@ How interrupt priorities are set on the STM32F746G-DISCO, using the Cortex-M7's
 Nested Vectored Interrupt Controller (NVIC).
 
 Values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`), and the
-generated code matches them. Nothing has been tested on hardware.
+generated code matches them. Interrupts run on the board: Ethernet answers
+pings, the TIM6 HAL tick drives `HAL_GetTick`, and SystemView recorded the
+traced interrupts on Nov 27. The priorities themselves haven't been checked on
+hardware, for example by forcing one interrupt to preempt another.
 
 ## How priorities work
 

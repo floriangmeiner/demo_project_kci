@@ -4,7 +4,8 @@ How the firmware records thread switches, interrupts, log messages and plotted
 values for SEGGER SystemView, how to view them, and how to add your own.
 
 Built and recorded on the board on Nov 27, 2026: the build has no warnings,
-and with tracing off the image is byte-for-byte identical to CubeMX's build.
+and with tracing off the image was then byte-for-byte identical to CubeMX's
+build (no longer, since our own application code was added on Nov 29).
 Recordings show every thread and traced interrupt, the log messages and heap
 plots, start-up from `defaultTask` on, and no overflows during a ping.
 
@@ -223,8 +224,9 @@ make FW_SYSVIEW=0
 ```
 
 This removes all tracing and logging: the SEGGER code isn't built, the hooks in
-CubeMX's files aren't compiled in, and `LOG()` calls disappear. The image is
-then byte-for-byte identical to CubeMX's own build. A release build will use
+CubeMX's files aren't compiled in, and `LOG()` calls disappear. Until our own
+application code was added, the image was then byte-for-byte identical to
+CubeMX's own build. A release build will use
 this, following the rule to keep debug paths out of release builds.
 
 ## Version notes

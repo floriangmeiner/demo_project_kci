@@ -5,11 +5,15 @@ board's 128-Mbit (16 MB) flash, which holds firmware slots A and B.
 
 These values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`),
 and `MX_QUADSPI_Init` in `main.c` matches them. Definitions are from RM0385 Rev
-9, DS10916 Rev 5 and Micron's N25Q128A datasheet (Rev. T). Nothing has been
-tested on hardware, and the recommended values come from the datasheets.
+9, DS10916 Rev 5 and Micron's N25Q128A datasheet (Rev. T). The recommended
+values come from the datasheets. On the board, `MX_QUADSPI_Init` runs at every
+boot without a fault (since Nov 26), but no command has been sent to the flash
+yet, so READ ID, reads, erases and writes are untested.
 
-> **Fixed Nov 6, untested:** MPU regions 1 and 2 now allow the QSPI registers
-> and the memory-mapped window. See [MPU](core_cortexM7.md#mpu).
+> **Fixed Nov 6, tested Nov 29:** MPU regions 1 and 2 allow the QSPI registers
+> and make the memory-mapped window read-only. The normal boot shows region 1
+> works, and MPU test 4 showed region 2 blocks writes. See
+> [Tests](core_cortexM7.md#tests).
 
 ## Settings
 

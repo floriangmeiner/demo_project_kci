@@ -3,9 +3,11 @@
 How FreeRTOS threads are organized on the STM32F746G-DISCO.
 
 Application thread names and values are from the CubeMX project
-(`kepler_demo_stm32f746g-disco.ioc`), and the generated code matches them. No
-stack size has been measured, so they're starting points, and nothing has been
-tested on hardware.
+(`kepler_demo_stm32f746g-disco.ioc`), and the generated code matches them. All
+eight threads run on the board (SystemView, Nov 27), and the free heap was
+measured then. No stack size has been measured yet, so they're starting
+points, and the stack overflow and malloc-failed hooks haven't been
+triggered.
 
 ## HAL time base
 
@@ -99,7 +101,9 @@ What each one does:
   LD1 at 1 Hz as a heartbeat, which also shows the scheduler is running. See
   [Heartbeat](peripheral_GPIO.md#heartbeat).
 - **`canOpenTask`:** polls the module's inputs over SDO, watches its heartbeat,
-  and applies output commands.
+  and applies output commands. For now it runs the CAN smoke test,
+  `app/src/can_smoke.c`, until the CANopen master replaces it in Slice 5. See
+  [Smoke test](peripheral_CAN.md#smoke-test).
 - **`linkTask`:** owns the UDP socket and session keys, runs the handshake,
   encrypts telemetry and decrypts commands.
 
@@ -215,10 +219,11 @@ have it.
 
 ### What the hooks do now
 
-**Filled in Nov 26; not yet run on the board.** CubeMX generated both hooks in
-`freertos.c` with empty bodies. Empty hooks **detect a problem and then let the
-program carry on**: after a stack overflow, memory next to the stack is already
-corrupted, and after a failed allocation the caller gets NULL. For example,
+**Filled in Nov 26; in the running firmware, but not yet triggered.** CubeMX
+generated both hooks in `freertos.c` with empty bodies. Empty hooks **detect a
+problem and then let the program carry on**: after a stack overflow, memory
+next to the stack is already corrupted, and after a failed allocation the
+caller gets NULL. For example,
 `low_level_init` doesn't check whether `osThreadNew` created `EthIf`, so a full
 heap would leave Ethernet silently dead.
 

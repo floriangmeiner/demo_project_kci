@@ -3,9 +3,13 @@
 How the STM32F746G-DISCO firmware is built and flashed, how our makefiles work
 with the one CubeMX generates, and which tools are used.
 
-Last checked on Nov 27, 2026. The build gives no warnings. With SystemView
-tracing off (`FW_SYSVIEW=0`), its flash image is byte-for-byte identical to the
-one CubeMX's own Makefile produces. Flashing works on the board.
+Last checked on Nov 30, 2026. The build gives no warnings, and flashing works
+on the board. On Nov 27, before our own application code was added, the image
+built with SystemView tracing off (`FW_SYSVIEW=0`) was byte-for-byte identical
+to the one CubeMX's own Makefile produces, which showed our makefiles build
+the generated code correctly. Since the CAN smoke test was added on Nov 29,
+the two images differ, as expected; see [Checking our build matches
+CubeMX's](#checking-our-build-matches-cubemxs).
 
 ## Getting the code
 
@@ -44,6 +48,7 @@ Run these from the repo root.
 | Show section sizes | `make size` |
 | Delete the build output | `make clean` |
 | Build without SystemView tracing | `make clean && make FW_SYSVIEW=0` |
+| Flash MPU violation test n (1 to 5) | `make clean && make flash MPU_TEST=n`; see [Tests](core_cortexM7.md#tests) |
 | Debug | Open `tools/debug/kepler_demo_ozone_setup.jdebug` in Ozone |
 | Trace | Start SystemView; see [tracing_systemview.md](tracing_systemview.md) |
 | Check the tools | `tools/embedded_dev_tooling/toolchain.sh verify stm32` |
@@ -163,9 +168,11 @@ useful for the check below.
 
 ## Checking our build matches CubeMX's
 
-With SystemView tracing off, our build compiles exactly the code CubeMX's
-Makefile does, with the same flags: `trace.c` compiles to nothing, and the
-hooks in CubeMX's files are left out. So the two images should be identical:
+This check proved our makefiles equivalent to CubeMX's while both compiled the
+same code. With SystemView tracing off, our build then compiled exactly the
+code CubeMX's Makefile does, with the same flags: `trace.c` compiled to
+nothing, and the hooks in CubeMX's files were left out. So the two images
+were identical:
 
 ```bash
 make clean
@@ -178,8 +185,14 @@ make
 
 `cmp` printing nothing means they're byte-for-byte the same. That was the case
 on Nov 27, both before and after adding SystemView. The last two commands go
-back to the normal build. Once more of our own code is added, this check stops
-applying.
+back to the normal build.
+
+**The check no longer applies.** Since Nov 29 our build also compiles
+`app/src/can_smoke.c` and `app/src/mpu_test.c`, and main.c calls the smoke
+test whenever `FW_SYSVIEW` is defined, even as 0. CubeMX's Makefile doesn't
+define it, so its build leaves those calls out. The images now differ by
+design. Two clean builds of the same commit should still give identical
+images, which is a possible regression check; see [TODO.md](../TODO.md).
 
 The images only matched after adding `-fmacro-prefix-map`. Before that, our
 build's lwIP assert messages, which contain the source file's path from
@@ -196,6 +209,7 @@ They match the generated Makefile's, with four additions.
 | CPU and FPU | `-mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard` | From CubeMX. The FPU is single precision only, so `double` maths runs in software |
 | Defines | `USE_HAL_DRIVER`, `STM32F746xx` | From CubeMX |
 | SystemView switch | `-DFW_SYSVIEW=1` | **Added**, in `app/Makefile`'s `FW_DEFS`, for every file. `make FW_SYSVIEW=0` turns tracing off |
+| MPU test switch | `-DMPU_TEST=0` | **Added**, in `FW_DEFS`. `make MPU_TEST=n` builds violation test n; 0 builds none |
 | Optimization | `-Og` | `FW_OPT`; same as CubeMX's default |
 | Debug info | `-g -gdwarf-2` | When `FW_DEBUG=1`, the default |
 | Warnings | `-Wall` everywhere; also `-Wextra` for `app/` | **Added.** The HAL, lwIP and SEGGER code give many `-Wextra` warnings, which would hide ours |

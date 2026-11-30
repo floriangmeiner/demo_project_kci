@@ -5,7 +5,10 @@ settings do, and a CubeMX labelling problem to watch for.
 
 Values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`), the
 generated `LWIP/Target/lwipopts.h`, and lwIP's defaults in `opt.h` where
-`lwipopts.h` doesn't set a value. Nothing has been tested on hardware.
+`lwipopts.h` doesn't set a value. lwIP runs on the board: it answers pings at
+`10.1.1.123` from a wired host, in 0.54 ms on average with no loss (Nov 26),
+and the board spends about 210 µs on each ping (SystemView, Nov 27). UDP, TFTP
+and the stack sizes haven't been tested.
 
 > **CubeMX gotcha: `TCPIP_THREAD_STACKSIZE` and `DEFAULT_THREAD_STACKSIZE` are
 > labelled "Word(s)" but used as bytes.** Entering 4096 gives a 4096-byte stack,
@@ -71,9 +74,10 @@ bug that looks like a network or crypto fault.
 
 ### Raising the `EthIf` stack
 
-**Done Nov 26; not yet run on the board.** CubeMX has no setting for this
-thread: its template writes a fixed 350. So it was changed by hand near the top
-of `LWIP/Target/ethernetif.c`:
+**Done Nov 26, and runs on the board:** `EthIf` handles every ping. Its stack
+use hasn't been measured. CubeMX has no setting for this thread: its template
+writes a fixed 350. So it was changed by hand near the top of
+`LWIP/Target/ethernetif.c`:
 
 ```c
 /* USER CODE BEGIN OS_THREAD_STACK_SIZE_WITH_RTOS */

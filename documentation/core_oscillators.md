@@ -5,8 +5,13 @@ and a crystal oscillator, and how to set up the main clock in CubeMX.
 
 Wiring is from the [B-04
 schematic](../vendors/st_microelectronics/stm32f746g-disco/MB1191_B-04/mb1191-f746ngh6-b04-schematic.pdf),
-PDF page 3. Chip limits are from DS10916 Rev 5 and RM0385 Rev 9. Nothing has
-been tested on hardware.
+PDF page 3. Chip limits are from DS10916 Rev 5 and RM0385 Rev 9.
+
+**Checked on the board on Nov 30, 2026:** the RCC registers show HSE on and
+ready in bypass mode, the PLL taking HSE as its input (M = 25, N = 432, P = 2,
+so 25 MHz ÷ 25 × 432 ÷ 2 = 216 MHz), and the system clock running from the
+PLL. The UART at 115200 baud and CAN at 500 kbit/s both work with other
+devices. LSE hasn't been checked.
 
 ## Crystal or crystal oscillator
 

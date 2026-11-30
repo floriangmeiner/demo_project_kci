@@ -3,8 +3,9 @@
 How general-purpose pins are set up on the STM32F746G-DISCO.
 
 These values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`),
-and `MX_GPIO_Init` in `main.c` matches them. Nothing has been tested on
-hardware.
+and `MX_GPIO_Init` in `main.c` matches them. Tested on the board: LD1 blinks
+as the heartbeat (Nov 26). The external LEDs and the user button haven't been
+tested.
 
 ## Settings
 

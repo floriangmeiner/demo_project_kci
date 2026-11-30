@@ -4,8 +4,10 @@ How Ethernet is set up on the STM32F746G-DISCO, using FreeRTOS, lwIP and DMA, to
 carry the encrypted UDP link to the Raspberry Pi 5.
 
 These values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`)
-and the generated code. Nothing has been tested on hardware, and the
-recommendations below are proposals until they're built and tested.
+and the generated code. Ethernet works on the board: it answers pings at
+`10.1.1.123` from a wired host (Nov 26). UDP, TFTP and the memory placement
+below haven't been tested, so the recommendations are proposals until they
+are.
 
 ## Settings
 
@@ -317,7 +319,7 @@ ends up:
 | RX buffers, 12         | 18,819 bytes | `0x20000668` | DTCM   |
 | lwIP packet pool       | 9,731 bytes  | `0x2000E3BC` | Crosses from DTCM into SRAM1 |
 | lwIP heap              | 1,600 bytes  | `0x20048000` | SRAM1  |
-| Main stack (top)       | 1 KB minimum | `0x20050000` | SRAM2  |
+| Main stack (top)       | 2 KB minimum | `0x20050000` | SRAM2  |
 
 Moving these to SRAM2 runs into two problems:
 
