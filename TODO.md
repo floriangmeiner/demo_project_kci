@@ -23,8 +23,9 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       `EthIf` stack](documentation/middleware_LWIP.md#raising-the-ethif-stack).
 - [x] **Add MPU regions 1 to 6.** Done Nov 6, and in `MPU_Config`: QSPI
       registers, memory-mapped QSPI, RAM with no execute, read-only flash, a
-      null guard and a main stack guard. Builds; not yet run on the board. See
-      [Regions](documentation/core_cortexM7.md#regions).
+      null guard and a main stack guard. Tested on the board Nov 29 and 30:
+      all five violation tests pass, after the stack guard was enlarged. See
+      [Tests](documentation/core_cortexM7.md#tests).
 - [x] **Add fault reporting.** Done Nov 6: `MemManage_Handler` and
       `HardFault_Handler` save the fault registers in `fault_record` and stop
       at a breakpoint when a debugger is attached. See [MemManage fault
@@ -86,6 +87,14 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       hold the 12 RX buffers. The recommendation is to leave them where the
       linker puts them for first bring-up. See [Memory
       placement](documentation/peripheral_ETH.md#memory-placement).
+- [x] **Should the main stack guard be larger?** Decided and done Nov 30:
+      yes. The MPU test on Nov 29 showed that region 6's 32-byte guard is
+      stepped over by any stack frame that reserves more than 32 bytes at
+      once. In CubeMX, Minimum Stack Size went from `0x400` to `0x800`, and
+      region 6 to base `0x2004F800`, size 256B, the bottom of the new stack.
+      MPU test 5 then passed. The other option was to keep 32 bytes and rely
+      on a rule of no large locals in interrupt handlers. See
+      [Tests](documentation/core_cortexM7.md#tests).
 - [ ] **Where should the version counter live?** The options are the F7's OTP
       area or an ATECC608 monotonic counter.
 - [x] **Which CANopen module is it, and how many DI and DO does it have?**
@@ -166,7 +175,9 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       later. Recommendation from Nov 29: build the tests up one slice at a
       time, each slice adding tests for what it built.
   - **Build checks in CI** on every push: the normal and `FW_SYSVIEW=0`
-    builds, no new warnings in `app/`, and a flash and RAM budget.
+    builds, no new warnings in `app/`, and a flash and RAM budget. Also a
+    reproducible-build check: two clean builds of the same commit must give
+    identical images.
   - **Host unit tests** for logic that doesn't touch hardware: the packet
     format, the replay window, CANopen encoding, and crypto against published
     test vectors. Unity in plain C, with fff for fake HAL functions where

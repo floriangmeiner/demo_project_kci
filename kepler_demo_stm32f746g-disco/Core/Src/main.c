@@ -31,6 +31,7 @@
 /* CAN smoke test, in app/; FW_SYSVIEW is only defined in our build */
 #ifdef FW_SYSVIEW
 #include "can_smoke.h"
+#include "mpu_test.h"   /* MPU_TEST=n builds violation test n; 0 is none */
 #endif
 /* USER CODE END Includes */
 
@@ -543,6 +544,10 @@ void StartDefaultTask(void *argument)
   trace_start();
   LOG("Boot complete: scheduler and network running");
 #endif
+#ifdef FW_SYSVIEW
+  /* Does nothing unless built with MPU_TEST=n; then it faults on purpose */
+  mpu_test_run(&huart1);
+#endif
   for(;;)
   {
     HAL_GPIO_TogglePin(LD1_GPIO_Port, LD1_Pin);
@@ -567,7 +572,8 @@ void StartCanOpenTask(void *argument)
   /* USER CODE BEGIN StartCanOpenTask */
   /* CAN smoke test against the BK5120 coupler; never returns. Prints to
    * /dev/ttyACM0. The CANopen master replaces it in Slice 5. */
-#ifdef FW_SYSVIEW
+#if defined(FW_SYSVIEW) && !MPU_TEST
+  /* Left out of MPU test builds, so the two don't share the UART */
   can_smoke_run(&hcan1, &huart1);
 #endif
   for(;;)
@@ -679,8 +685,8 @@ void MPU_Config(void)
   /** Initializes and configures the Region and the memory to be protected
   */
   MPU_InitStruct.Number = MPU_REGION_NUMBER6;
-  MPU_InitStruct.BaseAddress = 0x2004FC00;
-  MPU_InitStruct.Size = MPU_REGION_SIZE_32B;
+  MPU_InitStruct.BaseAddress = 0x2004F800;
+  MPU_InitStruct.Size = MPU_REGION_SIZE_256B;
 
   HAL_MPU_ConfigRegion(&MPU_InitStruct);
   /* Enables the MPU */

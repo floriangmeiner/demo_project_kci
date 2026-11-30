@@ -4,11 +4,13 @@ How the Cortex-M7 core's instruction cache and MPU are set up on the
 STM32F746G-DISCO.
 
 Values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`) and the
-generated `main.c`. Nothing has been tested on hardware, and the speedup hasn't
-been measured.
+generated `main.c`. The instruction cache and the MPU run on the board, since
+the first boot on Nov 26; the cache's speedup hasn't been measured.
 
-> **MPU status, Nov 6:** regions 1 to 6 and the fault handlers are in the code
-> and build, but haven't run on the board. See [MPU](#mpu).
+> **MPU status, Nov 30:** regions 1 to 6 and the fault handlers run on the
+> board, and all five violation tests pass. The main stack guard, region 6,
+> was enlarged from 32 to 256 bytes on Nov 30 after the first test showed it
+> could be stepped over. See [Tests](#tests).
 
 ## Settings
 
@@ -117,7 +119,8 @@ the board.
 
 ### Regions
 
-All proposed and untested. CubeMX location: Pinout & Configuration > System
+In the code since Nov 6, and tested on the board Nov 29 and 30; see
+[Tests](#tests). CubeMX location: Pinout & Configuration > System
 Core > CORTEX_M7 > Parameter Settings > Cortex Memory Protection Unit Region
 N Settings. Set MPU Region to Enabled to show the other fields. Region 0
 belongs to Speculation default mode Settings, so leave it as it is.
@@ -136,7 +139,7 @@ gives the full CubeMX option.
 | 3 | All RAM | 0x20000000 | 512KB | 0x0 | level 1 | Full access | **DISABLE** | DISABLE | DISABLE | DISABLE |
 | 4 | Internal flash | 0x08000000 | 1MB | 0x0 | level 0 | Read-only | **ENABLE** | DISABLE | **ENABLE** | DISABLE |
 | 5 | Null guard | 0x0 | 1KB | 0x0 | level 0 | No access | DISABLE | ENABLE | DISABLE | DISABLE |
-| 6 | Main stack guard | 0x2004FC00 | 32B | 0x0 | level 0 | No access | DISABLE | ENABLE | DISABLE | DISABLE |
+| 6 | Main stack guard | 0x2004F800 | 256B | 0x0 | level 0 | No access | DISABLE | ENABLE | DISABLE | DISABLE |
 | 7 | Spare | MPU Region: Disabled | | | | | | | | |
 
 Under Cortex Memory Protection Unit Control Settings, MPU Control Mode stays at
@@ -225,10 +228,20 @@ Notes:
   the first run.
 - **Region 6:** after the scheduler starts, interrupt handlers use the main
   stack, which grows down from `_estack` (`0x20050000`). The linker script
-  reserves 1 KB (`_Min_Stack_Size`), and this guard is its bottom 32 bytes, so
-  992 bytes are usable. If `_Min_Stack_Size` or the RAM layout changes, move the
-  guard to match. Thread stacks are checked by
+  reserves 2 KB (`_Min_Stack_Size`, CubeMX's Minimum Stack Size), and this
+  guard is its bottom 256 bytes, so 1,792 bytes are usable. If
+  `_Min_Stack_Size` or the RAM layout changes, move the guard to match; its
+  base must stay a multiple of its size. Thread stacks are checked by
   `configCHECK_FOR_STACK_OVERFLOW`, not the MPU.
+
+  **Why 256 bytes:** the MPU only notices an overflow that writes inside the
+  guard. A function that reserves more stack than the guard's size in one step
+  moves the stack pointer past it without writing to it. The first guard, 32
+  bytes under a 1 KB stack, was stepped over this way in the Nov 29 test; see
+  [Tests](#tests). 256 bytes covers the CPU's register save on interrupt
+  entry, 104 bytes with floating-point state, plus moderate locals. An
+  interrupt handler with more than about 256 bytes of locals could still
+  step over it, so keep large buffers out of interrupt handlers.
 
 ### MemManage fault reporting
 
@@ -264,14 +277,47 @@ fault log moves it to RAM that survives reset, and adds the reset reason.
 Each test breaks one rule on purpose. They go in a debug build only, following
 the plan's guardrail on debug paths.
 
-| Test | Expected result |
-| ---- | --------------- |
-| Normal boot | No fault: QSPI init, Ethernet and the blink test all work. **Passed Nov 26:** LD1 blinks, pings answer, all eight threads run, and `fault_record` is all zeros |
-| Read `*(volatile uint32_t *)0` | MemManage fault, `MMFAR` = `0x0` |
-| Copy a `bx lr` instruction into a RAM buffer and call it | MemManage fault, instruction access violation |
-| Write to `0x08000000` | MemManage fault, `MMFAR` = `0x08000000` |
-| Write to `0x90000000` in memory-mapped mode | MemManage fault |
-| Deep recursion in an interrupt handler | HardFault, with `HFSR` FORCED and `CFSR` showing a MemManage stacking error (`MSTKERR`) |
+The tests are in `app/src/mpu_test.c`. Build one with `make clean` and then
+`make flash MPU_TEST=n`, where n is the test number below. It runs in
+`defaultTask` 1 s after boot, prints which test it is to `/dev/ttyACM0`, and
+then breaks the rule. The CAN smoke test is left out of these builds. The
+default, `MPU_TEST=0`, builds no test code. Flash a normal build afterwards.
+
+To read the result, connect with J-Link Commander or Ozone without resetting,
+and read `fault_record` and the live fault registers (`CFSR` at `0xE000ED28`,
+`HFSR` at `0xE000ED2C`, `MMFAR` at `0xE000ED34`). `fault_record`'s address
+can change between builds; find it with `arm-none-eabi-nm`.
+
+Results on Nov 29 and 30, 2026:
+
+| # | Test | Expected | Result |
+| - | ---- | -------- | ------ |
+| - | Normal boot | No fault: QSPI init, Ethernet and the blink test all work | **Pass** (Nov 26): LD1 blinks, pings answer, all eight threads run, and `fault_record` is all zeros |
+| 1 | Read address `0x0` | MemManage, `MMFAR` = `0x0` | **Pass:** MemManage, `CFSR` = `0x82` (`DACCVIOL` and `MMARVALID`), `MMFAR` = `0x00000000` |
+| 2 | Copy a `bx lr` instruction into a RAM buffer and call it | MemManage, instruction access violation | **Pass:** MemManage, `CFSR` = `0x01` (`IACCVIOL`). No address is recorded for instruction faults |
+| 3 | Write to `0x08000000` | MemManage, `MMFAR` = `0x08000000` | **Pass:** MemManage, `CFSR` = `0x82`, `MMFAR` = `0x08000000` |
+| 4 | Write to `0x90000000` | MemManage, `MMFAR` = `0x90000000` | **Pass:** MemManage, `CFSR` = `0x82`, `MMFAR` = `0x90000000`. QSPI wasn't in memory-mapped mode; the MPU checks the access before it reaches the bus |
+| 5 | Deep recursion in an interrupt handler | HardFault, with `HFSR` FORCED and `CFSR` showing a MemManage stacking error (`MSTKERR`) | **Pass** (Nov 30, after enlarging the guard): HardFault, `HFSR` = `0x40000000` (FORCED), `CFSR` = `0x92` (`MSTKERR`, `DACCVIOL` and `MMARVALID`), `MMFAR` = `0x2004F8D0`, inside the guard. **Failed** on Nov 29 with the 32-byte guard: `CFSR` = `0x400` (`IMPRECISERR`, an imprecise bus error), and the guard never fired |
+
+In every test, `BFAR` read the same as `MMFAR`. That's expected: on the
+Cortex-M7 they're one register, so check `MMARVALID` or `BFARVALID` in `CFSR`
+to know which kind of fault the address belongs to. After flashing, `DHCSR`
+showed `C_DEBUGEN` set, so the J-Link leaves the debugger enabled and the
+handlers take their breakpoint branch. Whether the core then stayed halted
+wasn't confirmed; `S_HALT` wasn't set when the registers were read.
+
+**Why test 5 failed at first.** Each recursion frame reserves 72 bytes in
+one step (`push {lr}`, then `sub sp, #68`), and writes only two words: the
+return address at the top and one variable at the bottom. A memory dump after
+the fault showed the frames on either side of the guard, with the guard's 32
+bytes at `0x2004FC00` never written. The recursion carried on down through
+RAM, overwriting it, until something used a corrupted pointer and raised the
+bus error. So the 32-byte guard only catches an overflow that writes inside
+it, such as the CPU saving 32 bytes of registers on interrupt entry. A
+handler with more than 32 bytes of locals steps over it. The fix, made in
+CubeMX on Nov 30: Minimum Stack Size raised from `0x400` to `0x800`, and
+region 6 moved to `0x2004F800` with size 256B, the bottom of the new stack.
+Test 5 then passed, and tests 1 to 4 still passed.
 
 If the first boot faults, read `CFSR` and `MMFAR` in Ozone. To rule a region
 out, turn off its Enable setting in CubeMX.

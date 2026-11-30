@@ -95,6 +95,8 @@ flowchart LR
   BIN --> LATER["Later: signing and TFTP updates"]
 ```
 
+- **`MPU_TEST` picks one MPU violation test** to build into `defaultTask`;
+  the default, 0, builds none. See [Tests](core_cortexM7.md#tests).
 - **The SEGGER sources are only built when `FW_SYSVIEW` is 1,** the default.
   `fw_version.h` is only included by `trace.c`, so a new version rebuilds just
   that file.
@@ -135,7 +137,8 @@ flowchart LR
     FW_SYSVIEW["FW_SYSVIEW<br/>1 by default"]
     SEGGER_SRC["SEGGER_SRC<br/>RTT and SystemView sources"]
     SEGGER_INC["SEGGER_INC<br/>app/config first, then the submodules"]
-    FW_DEFS["FW_DEFS<br/>-DFW_SYSVIEW"]
+    MPU_TEST["MPU_TEST<br/>0 by default"]
+    FW_DEFS["FW_DEFS<br/>-DFW_SYSVIEW, -DMPU_TEST"]
     SRCS
     INCLUDES["INCLUDES<br/>+ app/inc, build/app/gen"]
     LDSCRIPT_FILE
@@ -153,6 +156,7 @@ flowchart LR
   FW_SYSVIEW --> SEGGER_SRC --> SRCS
   FW_SYSVIEW --> SEGGER_INC --> INCLUDES
   FW_SYSVIEW --> FW_DEFS --> FW_COMMON
+  MPU_TEST --> FW_DEFS
   C_INCLUDES --> CUBE_INC --> INCLUDES
   C_DEFS --> CUBE_DEFS --> FW_COMMON
   MCU --> CUBE_MCU --> FW_COMMON

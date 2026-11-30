@@ -3,8 +3,7 @@
 **Window:** Nov 2, 2026 to Jan 22, 2027, with the core milestone on Dec 18
 (moved from Dec 2 on Nov 26)
 
-**Status:** Slice 1 in progress; only the MPU violation tests are left (last
-updated Nov 29, 2026)
+**Status:** Slice 1 done; Slice 2 starts Nov 30 (last updated Nov 29, 2026)
 
 **Approach:** minimize effort and maximize demo impact. Anything that doesn't
 support the demo video or a stated requirement in the posting is a candidate to
@@ -225,7 +224,7 @@ The CANopen module and the outputs' behavior on link loss are still open; see
 | Slice | Week of          | Focus                                   | Working days | Status      |
 | ----- | ---------------- | --------------------------------------- | ------------ | ----------- |
 | -     | Nov 2 to Nov 6   | CubeMX configuration, MPU, design docs  | -            | Done        |
-| 1     | Nov 26           | Bring-up and CAN smoke test             | 2            | In progress |
+| 1     | Nov 26           | Bring-up and CAN smoke test             | 2            | Done        |
 | 2     | Nov 30           | Unencrypted end-to-end                  | 3            | Not started |
 | 3     | Dec 7            | Secure link and link attacks            | 3 to 4       | Not started |
 | 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 3            | Not started |
@@ -384,7 +383,7 @@ Rules:
 
 ## Slice 1 (week of Nov 26): Bring-up and CAN Smoke Test
 
-**Estimate:** 2 working days. **Status:** In progress (Nov 26)
+**Estimate:** 2 working days. **Status:** Done (Nov 26 to Nov 29)
 
 **Done when:** the board runs our code, and you know whether CAN works.
 
@@ -417,10 +416,14 @@ Rules:
       heap plots and the `git describe` version, recorded on the board from
       boot, with no overflows during a ping. A ping takes about 210 µs on the
       board. See [tracing_systemview.md](documentation/tracing_systemview.md).
-- [ ] Check the MPU on the board: a normal boot first, then the deliberate
+- [x] Check the MPU on the board: a normal boot first, then the deliberate
       violation tests in a debug build. The normal boot passed Nov 26: LD1
-      blinks, all eight threads run, and `fault_record` is all zeros. See
-      [Tests](documentation/core_cortexM7.md#tests).
+      blinks, all eight threads run, and `fault_record` is all zeros. Done
+      Nov 29 with `make flash MPU_TEST=n`: the null guard, RAM no-execute,
+      read-only flash and read-only QSPI tests pass. The main stack guard
+      test failed: a 72-byte stack frame stepped over the 32-byte guard. On
+      Nov 30 the main stack went to 2 KB and the guard to 256 bytes, and the
+      test passed. See [Tests](documentation/core_cortexM7.md#tests).
 - [x] Send a line out of the UART and confirm it arrives on `/dev/ttyACM0`.
       Done Nov 27: a polled boot line from `defaultTask` arrives at 115200
       8N1, after flashing and after a reset. See
@@ -760,6 +763,11 @@ When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
 
+- **Nov 30, 2026:** Raised the main stack from 1 KB to 2 KB and its MPU guard
+  (region 6) from 32 to 256 bytes, in CubeMX. All five MPU tests now pass.
+- **Nov 29, 2026:** Ran the MPU violation tests on the board, which finishes
+  Slice 1. Four pass; the main stack guard test showed that the 32-byte guard
+  is too small, because a larger stack frame steps over it.
 - **Nov 29, 2026:** The CAN smoke test passed against the Beckhoff BK5120:
   boot-up, SDO reads, NMT start, outputs and inputs, with no bus errors. The
   coupler's PDOs turned out to be synchronous, so the test sends a SYNC after

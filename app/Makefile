@@ -7,6 +7,8 @@
 #
 # Settings, on the command line:
 #   FW_SYSVIEW=0   build without SystemView tracing and logging
+#   MPU_TEST=n     build MPU violation test n (1 to 5) into defaultTask;
+#                  0, the default, builds none. See app/inc/mpu_test.h
 # Run `make clean` after changing a setting; see documentation/build_system.md.
 #
 # See documentation/build_system.md.
@@ -75,6 +77,10 @@ LDSCRIPT_FILE := $(CUBE_LDSCRIPT)
 # Defines for every file, CubeMX's included: FreeRTOSConfig.h, main.c and
 # stm32f7xx_it.c only hook SystemView in when FW_SYSVIEW is 1.
 FW_DEFS := -DFW_SYSVIEW=$(FW_SYSVIEW)
+
+# MPU violation tests: a debug aid only, never in a release build
+MPU_TEST ?= 0
+FW_DEFS  += -DMPU_TEST=$(MPU_TEST)
 
 include $(ROOT)/mk/common.mk
 
