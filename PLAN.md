@@ -134,12 +134,25 @@ ATECC608 breakout connections:
 
 - **Pull-ups:** I2C needs one on each line. The DISCO has only a weak 47 kohm
   pull-up on `PC9` (B-04 schematic, page 5) and none on `PA8`, so they come
-  from the breakout. If it has none, add 4.7 kohm resistors to 3.3 V.
+  from the breakout. Adafruit's #4314 schematic has 10 kohm pull-ups to VCC on
+  both lines (R4 on SDA, R5 on SCL), which is 3.3 V when VCC comes from CN6.
+  That gives 10 kohm on SCL and about 8.2 kohm on SDA, with the 47 kohm in
+  parallel. No resistors need adding.
+- **Bus speed: 100 kHz (Standard Mode).** With an estimated 50 to 100 pF of
+  wiring (cable, SD adapter and slot), 10 kohm gives a rise time of about
+  850 ns at 100 pF, inside Standard Mode's 1000 ns but well over Fast Mode's
+  300 ns. 400 kHz gains little, because the ATECC608's own computation takes
+  far longer than the transfers. For 400 kHz, add a 4.7 kohm resistor from
+  each line to 3.3 V (about 3 kohm combined), and check the rise time with an
+  oscilloscope.
 - **Power:** take 3.3 V from CN6 rather than J2 pin 5, which depends on how the
   DISCO powers its microSD slot.
 - **CubeMX:** move the ATECC608 from I2C2 (`PF0`, `PF1`) to I2C3 (`PA8`, `PC9`)
   in Slice 8, and leave SDMMC1 off. Neither pin is used by anything else in the
   project; QSPI's `IO0` is on `PD11`.
+- **May change:** moving CAN1 to CN13 (`PA11`, `PA12`) would free I2C1 on
+  `PB8` and `PB9` for the ATECC608, with no SD adapter. It needs a hardware
+  trial first. See the open question in [TODO.md](TODO.md#hardware).
 
 Other CAN pins on this chip, and why they aren't used:
 

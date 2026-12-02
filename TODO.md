@@ -83,6 +83,35 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
     to SDRAM, `PB10`, `PB11` and `PH4` to the USB HS PHY, `PH5` to SDRAM), and
     I2C1 shares `PB8` and `PB9` with CAN1. Software I2C on spare header pins
     and moving CAN1 to CN13 were the other options.
+- [ ] **Should CAN1 move to CN13, so the ATECC608 can use I2C1?** Raised
+      Dec 2. The wiring is simpler: the ATECC608 goes on the header's own I2C
+      pins, and CAN gets its own connector instead of sharing the header with
+      the SD adapter. I2C3 stays the plan until a trial passes.
+  - **Pins:** ATECC608 on I2C1, `PB8` SCL (CN7 pin 10, D15) and `PB9` SDA
+    (CN7 pin 9, D14), using the board's 2.7 kohm pull-ups (about 2.1 kohm with
+    the breakout's 10 kohm). CAN1 on `PA11` RX (CN13 D-, micro-USB pin 2) and
+    `PA12` TX (CN13 D+, pin 3), AF9, with GND on pin 5.
+  - **U18 checked Dec 2, on paper.** U18 is an EMIF02-USB03F2 (B-04
+    schematic, page 9; ST datasheet DocID10740 Rev 6). It doesn't block CAN:
+    - Its 33 ohm series resistors are bypassed by 0 ohm resistors R132 (D-)
+      and R125 (D+), so U18 only loads the lines.
+    - Its ESD diodes go to GND only, with a breakdown of at least 14 V and at
+      most 0.2 uA leakage at 3 V. None go to `Vbus`, so 3.3 V on the lines
+      doesn't feed the unpowered VBUS net.
+    - Its pull-up (1.3 kohm, `Pup`) and pull-downs (17 and 15 kohm, `Pd1`,
+      `Pd2`) hang off pins left unconnected on the board, so they do nothing.
+    - It adds at most 20 pF per line, which is negligible at 500 kbit/s.
+    - `PA11` and `PA12` connect only to CN13 and U18. The F746's `PA9` link to
+      VBUS (R63) isn't fitted.
+  - **Trial:** use a micro-USB **plug** breakout (CN13 is a socket, so a
+    socket breakout won't fit) or a cut-up cable. Connect D+ to the
+    transceiver's TX, D- to its RX and GND to GND, and leave VBUS unconnected.
+    In CubeMX, move CAN1 to `PA11` and `PA12` and keep USB_OTG_FS off. Rerun
+    the CAN smoke test.
+  - **If it passes:** switch the ATECC608 to I2C1 on `PB8` and `PB9`, keep the
+    SD adapter as the fallback, and update PLAN's pin tables, the ATECC608
+    wiring section and peripheral_CAN.md. Label CN13 as CAN, so nobody plugs
+    a USB cable into it. **If it fails:** put CAN back on `PB8` and `PB9`.
 - [ ] **Where should the Ethernet buffers go?** The plan's SRAM2 location can't
       hold the 12 RX buffers. The recommendation is to leave them where the
       linker puts them for first bring-up. See [Memory
@@ -324,9 +353,12 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       continuity meter: J3's `DAT1` pad (microSD pin 8) should beep to J2 pin
       1, and GND to J2 pin 3. The J2 pinout was read from the manual's
       schematic, so it needs confirming.
-- [ ] Check the ATECC608 breakout has pull-ups on SDA and SCL. If not, add 4.7
+- [x] Check the ATECC608 breakout has pull-ups on SDA and SCL. If not, add 4.7
       kohm resistors to 3.3 V. The DISCO board only has a weak 47 kohm pull-up
-      on `PC9`, and none on `PA8`.
+      on `PC9`, and none on `PA8`. Done Dec 1, on paper: Adafruit's #4314
+      schematic has 10 kohm pull-ups to VCC on both lines (R4 on SDA, R5 on
+      SCL), so with VCC from CN6's 3.3 V no resistors need adding at 100 kHz.
+      See [ATECC608 wiring](PLAN.md#atecc608-wiring).
 - [x] Confirm the owned transceivers have 3.3 V logic. Done Nov 28, on paper:
       it's a Waveshare SN65HVD230 CAN Board, and its schematic powers the
       SN65HVD230 from the header's 3.3 V pin. See

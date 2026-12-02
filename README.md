@@ -38,6 +38,7 @@ schedule and [TODO.md](TODO.md) for open questions.
 | [Cryptography](documentation/system_cryptography.md)                               | What each cryptographic technique does and why it's used  |
 | [Memory](documentation/system_memory.md)                                           | Flash and RAM layout, and where keys and images live      |
 | [Threat model](documentation/system_threat_model.md)                               | Assets, attackers, trust boundaries and security requirements |
+| [System connections](documentation/system_connections.md)                     | Every `.ioc` pin traced from the MCU outward, net by net  |
 | [Cortex-M7](documentation/core_cortexM7.md)                                 | Instruction cache, core interface settings and the MPU    |
 | [Oscillators](documentation/core_oscillators.md)                            | Crystals vs. crystal oscillators, clock sources and HSE setup |
 | [NVIC](documentation/core_NVIC.md)                                          | Interrupt priorities and the FreeRTOS limit               |
