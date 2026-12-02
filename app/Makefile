@@ -9,6 +9,8 @@
 #   FW_SYSVIEW=0   build without SystemView tracing and logging
 #   MPU_TEST=n     build MPU violation test n (1 to 5) into defaultTask;
 #                  0, the default, builds none. See app/inc/mpu_test.h
+#   ATECC_PROBE=1  run the read-only ATECC608 probe once in canOpenTask;
+#                  0, the default, builds none. See app/inc/atecc_probe.h
 # Run `make clean` after changing a setting; see documentation/build_system.md.
 #
 # See documentation/build_system.md.
@@ -81,6 +83,10 @@ FW_DEFS := -DFW_SYSVIEW=$(FW_SYSVIEW)
 # MPU violation tests: a debug aid only, never in a release build
 MPU_TEST ?= 0
 FW_DEFS  += -DMPU_TEST=$(MPU_TEST)
+
+# ATECC608 bring-up probe: read-only, a debug aid only
+ATECC_PROBE ?= 0
+FW_DEFS     += -DATECC_PROBE=$(ATECC_PROBE)
 
 include $(ROOT)/mk/common.mk
 
