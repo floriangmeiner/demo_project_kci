@@ -3,7 +3,7 @@
 **Window:** Nov 2, 2026 to Jan 22, 2027, with the core milestone on Dec 18
 (moved from Dec 2 on Nov 26)
 
-**Status:** Slice 1 done; Slice 2 starts Nov 30 (last updated Nov 29, 2026)
+**Status:** Slice 1 done; Slice 2 starts Nov 30 (last updated Dec 2, 2026)
 
 **Approach:** minimize effort and maximize demo impact. Anything that doesn't
 support the demo video or a stated requirement in the posting is a candidate to
@@ -44,7 +44,7 @@ Hardware (power supplies not shown; see [Pin assignments](#pin-assignments)):
 | (update slots A and B)   |    static IPs    | (demos only)         |
 +---+--------------+-------+                  +--------+-------------+
     |              |                                   |
-    | I2C3         | CAN1: PB9 TX, PB8 RX              | I2C (optional)
+    | I2C1         | CAN1 on CN13: PA12 TX, PA11 RX    | I2C (optional)
     |              |                                   |
 +---+------+  +----+---------+                   +-----+--------+
 | ATECC608 |  | CAN          |                   | I2C IMU      |
@@ -63,21 +63,22 @@ Hardware (power supplies not shown; see [Pin assignments](#pin-assignments)):
 
 ### Pin assignments
 
-CAN1 is reachable on the Arduino header, but it uses the same two pins as the
-header's I2C1, so the ATECC608 uses I2C3 instead. Its SDA pin, `PC9`, only
-reaches the microSD slot, so a Saiko Systems ST-SD-uSDv2.0 adapter plugs into
-the slot and brings it out to a header (see [ATECC608 wiring](#atecc608-wiring)
-below). This comes from the [B-04
+CAN1 runs on `PA11` and `PA12`, which reach the micro-USB connector CN13, so a
+micro-USB plug cable takes CAN to the transceiver. That leaves the Arduino
+header's I2C1 pins, `PB8` and `PB9`, for the ATECC608. Both were tested on
+hardware on Dec 2: the CAN smoke test passed through CN13, and the ATECC608
+probe read the chip on I2C1. Pins come from the [B-04
 schematic](vendors/st_microelectronics/stm32f746g-disco/MB1191_B-04/mb1191-f746ngh6-b04-schematic.pdf),
 which matches this board's `MB1191-B-04` sticker, along with UM1907 and CubeMX's
-pin data. It has **not been tested on hardware**.
+pin data. [system_connections.md](documentation/system_connections.md) traces
+every pin net by net.
 
-| Function            | MCU pin | MCU ball | Header           | Notes                              |
+| Function            | MCU pin | MCU ball | Connector        | Notes                              |
 | ------------------- | ------- | -------- | ---------------- | ---------------------------------- |
-| CAN1 RX             | PB8     | A7       | CN7 pin 10 (D15) | 2.7 kohm on-board pull-up to 3.3 V |
-| CAN1 TX             | PB9     | B4       | CN7 pin 9 (D14)  | 2.7 kohm on-board pull-up to 3.3 V |
-| ATECC608 SCL (I2C3) | PA8     | F15      | CN7 pin 3 (D10)  | No on-board pull-up                |
-| ATECC608 SDA (I2C3) | PC9     | F14      | None (microSD slot) | Via the adapter's J2 pin 1; 47 kohm on-board pull-up |
+| CAN1 RX             | PA11    | C15      | CN13 pin 2 (D-)  | Through R132 and U18; see [CAN wiring](#can-wiring) |
+| CAN1 TX             | PA12    | B15      | CN13 pin 3 (D+)  | Through R125 and U18               |
+| ATECC608 SCL (I2C1) | PB8     | A7       | CN7 pin 10 (D15) | 2.7 kohm on-board pull-up (R54)    |
+| ATECC608 SDA (I2C1) | PB9     | B4       | CN7 pin 9 (D14)  | 2.7 kohm on-board pull-up (R46)    |
 | Red LED             | PI3     | C13      | CN4 pin 8 (D7)   | Series resistor                    |
 | Green LED           | PI2     | C14      | CN7 pin 1 (D8)   | Series resistor                    |
 | LD1, on-board green | PI1     | D14      | CN7 pin 6 (D13)  | Active high; for the first blink test |
@@ -85,89 +86,110 @@ pin data. It has **not been tested on hardware**.
 | UART TX (USART1)    | PA9     | E15      | None (ST-LINK)   | Virtual COM port                   |
 | UART RX (USART1)    | PB7     | B5       | None (ST-LINK)   | Virtual COM port                   |
 | 25 MHz clock (HSE)  | PH0     | G1       | None (on-board)  | From X2, in bypass mode            |
-| 3.3 V, GND          | -       | -        | CN6 pins 4, 6    | ATECC608, transceiver logic supply |
+| 3.3 V, GND          | -       | -        | CN6 pins 4, 6    | To the breadboard rails, which feed the ATECC608 breakout and the transceiver |
 
 Constraints on these pins:
 
-- PB8 and PB9 also go to the camera connector and CN2 (the I2C extension
-  connector), so keep both empty.
-- The on-board pull-ups suit CAN, but use a transceiver with 3.3 V logic,
-  because a 5 V RXD output would drive PB8 against a pull-up to 3.3 V. The
-  owned transceiver is a [Waveshare SN65HVD230 CAN
+- `PB8` and `PB9` also go to the camera connector and CN2 (the I2C extension
+  connector), so keep both empty, or whatever is plugged in shares the
+  ATECC608's bus.
+- **Never plug a USB cable into CN13.** It carries CAN now. Keep USB_OTG_FS
+  disabled in CubeMX, because it uses the same pins.
+- The transceiver must use 3.3 V logic, because its RXD output drives
+  `PA11`. The owned transceiver is a [Waveshare SN65HVD230 CAN
   Board](https://www.waveshare.com/sn65hvd230-can-board.htm), which runs from
   3.3 V, so it's safe. See
   [Transceiver](documentation/peripheral_CAN.md#transceiver).
 
+### CAN wiring
+
+A micro-USB plug cable, made from a cut USB cable, goes from CN13 to the
+transceiver's P1 header:
+
+| Micro-USB pin | Wire color | Connects to |
+| ------------- | ---------- | ----------- |
+| 1, VBUS       | -          | Not connected |
+| 2, D- (`PA11`) | White     | Transceiver P1 pin 2, CAN_RX |
+| 3, D+ (`PA12`) | Green     | Transceiver P1 pin 1, CAN_TX |
+| 4, ID         | -          | Not connected |
+| 5, GND        | -          | Not needed; GND comes from the breadboard rail |
+
+The transceiver's 3.3 V (P1 pin 4) and GND (P1 pin 3) come from the
+breadboard's 3.3 V and GND rails, which also feed the ATECC608 breakout. Label
+CN13 as CAN on the board, so nobody plugs a USB cable into it.
+
+On the DISCO, the lines pass U18, an EMIF02-USB03F2 USB filter (B-04
+schematic, page 9; ST datasheet DocID10740 Rev 6). Checked Dec 2, it doesn't
+affect CAN:
+
+- Its 33 ohm series resistors are bypassed by 0 ohm resistors R132 (D-) and
+  R125 (D+), so U18 only loads the lines.
+- Its ESD diodes go to GND only, with a breakdown of at least 14 V and at most
+  0.2 uA of leakage at 3 V. None go to VBUS, so 3.3 V on the lines doesn't
+  feed the unpowered VBUS net.
+- Its 1.3 kohm pull-up (`Pup`) and 17 and 15 kohm pull-downs (`Pd1`, `Pd2`)
+  hang off pins left unconnected on the board, so they do nothing.
+- It adds at most 20 pF per line, which is negligible at 500 kbit/s.
+- `PA11` and `PA12` connect only to CN13 and U18.
+
 ### ATECC608 wiring
 
-The ST-SD-uSDv2.0 is a microSD-shaped PCB (J3) that plugs into the DISCO's
-microSD slot (CN3), with a 0.1" 10-pin header (J2) and an SD socket (J1) that
-stays empty. Its signals pass straight through, with no pull-ups or buffers.
-The only other parts are a power LED and its 470 ohm resistor. The manual is in
-[`vendors/saiko_systems_ltd/`](vendors/saiko_systems_ltd/ST-SD-USDV2.0_cea6be.pdf),
-with the schematic on PDF page 9.
-
-J2's pinout, read from that schematic. **Confirm it with a continuity meter
-before wiring.**
-
-| J2 pin | Signal | DISCO pin |
-| ------ | ------ | --------- |
-| 1      | D1     | `PC9`, used as I2C3 SDA |
-| 2      | D0     | `PC8`     |
-| 3      | GND    | GND       |
-| 4      | CLK    | `PC12`    |
-| 5      | +3V3   | The microSD slot's supply |
-| 6      | CMD    | `PD2`     |
-| 7      | D3     | `PC11`    |
-| 8      | D2     | `PC10`    |
-| 9      | SD_CD  | J1's card detect; not connected |
-| 10     | SD_WP  | J1's write protect; not connected |
-
-ATECC608 breakout connections:
+The breakout is an Adafruit #4314 with an ATECC608B, as printed on its PCB. The
+chip reports revision `00 00 60 03`.
 
 | Breakout | Connects to |
 | -------- | ----------- |
-| SDA      | Adapter J2 pin 1 (`PC9`) |
-| SCL      | CN7 pin 3, Arduino D10 (`PA8`) |
-| GND      | Adapter J2 pin 3, or CN6 pin 6 |
-| 3.3 V    | CN6 pin 4 |
+| SDA      | CN7 pin 9, Arduino D14 (`PB9`) |
+| SCL      | CN7 pin 10, Arduino D15 (`PB8`) |
+| GND      | Breadboard GND rail |
+| 3.3 V    | Breadboard 3.3 V rail |
 
-- **Pull-ups:** I2C needs one on each line. The DISCO has only a weak 47 kohm
-  pull-up on `PC9` (B-04 schematic, page 5) and none on `PA8`, so they come
-  from the breakout. Adafruit's #4314 schematic has 10 kohm pull-ups to VCC on
-  both lines (R4 on SDA, R5 on SCL), which is 3.3 V when VCC comes from CN6.
-  That gives 10 kohm on SCL and about 8.2 kohm on SDA, with the 47 kohm in
-  parallel. No resistors need adding.
-- **Bus speed: 100 kHz (Standard Mode).** With an estimated 50 to 100 pF of
-  wiring (cable, SD adapter and slot), 10 kohm gives a rise time of about
-  850 ns at 100 pF, inside Standard Mode's 1000 ns but well over Fast Mode's
-  300 ns. 400 kHz gains little, because the ATECC608's own computation takes
-  far longer than the transfers. For 400 kHz, add a 4.7 kohm resistor from
-  each line to 3.3 V (about 3 kohm combined), and check the rise time with an
-  oscilloscope.
-- **Power:** take 3.3 V from CN6 rather than J2 pin 5, which depends on how the
-  DISCO powers its microSD slot.
-- **CubeMX:** move the ATECC608 from I2C2 (`PF0`, `PF1`) to I2C3 (`PA8`, `PC9`)
-  in Slice 8, and leave SDMMC1 off. Neither pin is used by anything else in the
-  project; QSPI's `IO0` is on `PD11`.
-- **May change:** moving CAN1 to CN13 (`PA11`, `PA12`) would free I2C1 on
-  `PB8` and `PB9` for the ATECC608, with no SD adapter. It needs a hardware
-  trial first. See the open question in [TODO.md](TODO.md#hardware).
+- **STEMMA QT sockets:** leave them empty while the breakout is on the header.
+  They carry the same I2C lines.
+- **Pull-ups:** the DISCO's 2.7 kohm pull-ups (R54 on SCL, R46 on SDA) are in
+  parallel with the breakout's 10 kohm (R5 on SCL, R4 on SDA), which gives
+  about 2.1 kohm on each line. No resistors need adding.
+- **Bus speed: 100 kHz (Standard Mode).** At 100 kHz, the wake-up sequence is
+  simple: addressing `0x00` holds SDA low for about 80 us, past the 60 us the
+  chip needs. 400 kHz gains little, because the ATECC608's own computation
+  takes far longer than the transfers. The 2.1 kohm pull-ups would allow it.
+- **CubeMX:** I2C1 in Standard Mode at 100 kHz, Rise Time 300 ns (Timing
+  `0x10E06996`), analog filter on, digital filter 0. `PB8` and `PB9` are
+  Alternate Function Open Drain with no pull, Maximum output speed Low, and
+  user labels `I2C1_SCL` and `I2C1_SDA`. The Rise Time matches the fast edges
+  of the 2.1 kohm pull-ups; a larger value would make the clock run faster
+  than 100 kHz.
+- **Probe:** `make clean && make flash ATECC_PROBE=1` wakes the chip, reads
+  its revision and puts it back to sleep, without writing anything. Passed
+  Dec 2. See [app/inc/atecc_probe.h](app/inc/atecc_probe.h).
+
+### Fallback wiring
+
+If CN13 can't carry CAN, CAN1 goes back to `PB8` and `PB9` on the Arduino
+header, and the ATECC608 moves to I2C3: SCL on `PA8` (CN7 pin 3, D10) and SDA
+on `PC9`. `PC9` only reaches the microSD slot, as the card's `DAT1` line, so a
+Saiko Systems ST-SD-uSDv2.0 adapter (owned) plugs into the slot and brings it
+out on its header J2, pin 1. Its manual is in
+[`vendors/saiko_systems_ltd/`](vendors/saiko_systems_ltd/ST-SD-USDV2.0_cea6be.pdf),
+with the schematic on PDF page 9.
+
+- Check J2 pin 1 to the slot's `DAT1` with a continuity meter first.
+- Check that CN7 pin 3 is `PA8`. Schematic page 8 labels it `PI0`, while the
+  net labels on page 3 put `PA8` there.
+- Pull-ups would be the breakout's 10 kohm, plus the DISCO's 47 kohm on `PC9`
+  (page 5), so about 8.2 kohm on SDA and 10 kohm on SCL. Set Rise Time to
+  1000 ns in CubeMX.
+- Leave SDMMC1 off, and take 3.3 V from CN6, not J2 pin 5.
 
 Other CAN pins on this chip, and why they aren't used:
 
 | CAN pins               | Connected to on this board      | Why not                                 |
 | ---------------------- | ------------------------------- | --------------------------------------- |
-| CAN1: PA11, PA12       | USB FS connector CN13           | Fallback; see below                     |
+| CAN1: PB8, PB9         | Arduino header CN7, CN2, camera | Given to I2C1 for the ATECC608; the fallback for CAN |
 | CAN1: PD0, PD1         | SDRAM data lines                | No header access                        |
 | CAN1: PI9, PH13        | LCD VSYNC, camera power enable  | Used by on-board parts; no header pins  |
 | CAN2: PB5, PB6         | USB HS PHY, QSPI chip select    | PB6 is needed for QSPI                  |
 | CAN2: PB12, PB13       | USB HS PHY                      | PHY shares the lines; no header access  |
-
-**Fallback:** PA11 and PA12 reach CN13 through a USB filter chip (U18), so CAN
-could use a micro-USB breakout, which would leave I2C1 free for the ATECC608. It
-needs USB FS disabled and VBUS left unconnected, and CAN through that filter is
-untested.
 
 Data flow: CANopen IO module -> CAN -> STM32 -> encrypted Ethernet -> daemon on
 the Pi 5.
@@ -273,14 +295,16 @@ The CANopen module and the outputs' behavior on link loss are still open; see
       identifies the Cortex-M7. Since tested: flashing (Nov 26), SystemView
       over RTT and the virtual COM port, board to PC (both Nov 27). The J-Link
       Base (owned) isn't needed.
-- [ ] At least two ATECC608 secure-element breakouts on I2C (Adafruit #4314 or
+- [x] At least two ATECC608 secure-element breakouts on I2C (Adafruit #4314 or
   SparkFun Qwiic ATECC608A). Supports P-256 only. Locking is permanent, so a
-  configuration mistake can use up a chip. Ordered by Nov 29: three Adafruit
-  #4314, with STEMMA QT cables.
-- [ ] Saiko Systems ST-SD-uSDv2.0 SD-to-microSD adapter (Digi-Key
-  3457-ST-SD-USDV2.0-ND), to bring `PC9` out of the microSD slot for the
-  ATECC608's SDA, plus a 10-pin 0.1" header to solder to its J2. See [ATECC608
-  wiring](#atecc608-wiring). Ordered by Nov 29.
+  configuration mistake can use up a chip. Two Adafruit #4314 (ATECC608B),
+  with STEMMA QT cables, arrived by Dec 2: one wired to I2C1, one kept as a
+  spare, off the bus.
+- [x] Saiko Systems ST-SD-uSDv2.0 SD-to-microSD adapter (Digi-Key
+  3457-ST-SD-USDV2.0-ND), plus a 10-pin 0.1" header for its J2. Arrived by
+  Dec 2. Only needed for the [fallback wiring](#fallback-wiring) now.
+- [x] Micro-USB plug cable for CAN on CN13, made from a cut USB cable. See
+  [CAN wiring](#can-wiring).
 - [x] Breadboard, male-to-male and male-to-female jumper wires, 4.7 kohm
   pull-up resistors.
 - [x] I2C IMU (owned), wired to the Pi 5 only for the optional kernel driver.
@@ -405,7 +429,8 @@ Rules:
       needed in Slice 8, and shipping is the biggest schedule risk. Ordered
       from Digi-Key by Nov 29.
 - [x] Decide how the ATECC608 connects. Decided Nov 26: I2C3 on `PA8` and
-      `PC9`, through the microSD adapter. See [ATECC608
+      `PC9`, through the microSD adapter. Changed Dec 2 to I2C1 on `PB8` and
+      `PB9`, with CAN moved to CN13. See [ATECC608
       wiring](#atecc608-wiring).
 - [x] Make the two remaining code fixes in [TODO.md](TODO.md#finish-the-setup):
       the FreeRTOS hook bodies and the `EthIf` stack. Done Nov 26.
@@ -568,8 +593,7 @@ the J-Link, so this slice doesn't need QSPI.
 **Estimate:** 2 working days, timeboxed. **Status:** Not started
 
 **Done when:** a CANopen module input shows on the Pi, and `set` drives a module
-output. Record a clip. Skip this slice if the Slice 1 smoke test failed and the
-CN13 fallback doesn't help either.
+output. Record a clip. CAN on CN13 passed the smoke test on Dec 2.
 
 - [ ] Add a minimal hand-written CANopen master on the STM32: NMT start, SDO
       polling of the module's inputs, and heartbeat monitoring. Report module
@@ -635,9 +659,9 @@ installs and runs it. Record a clip.
 **Done when:** the handshake is signed by a key generated on the ATECC608, and
 reading that key's slot is refused while the chip can still sign. Record a clip.
 
-- [ ] Check the adapter's pinout with a continuity meter, then wire the
-      ATECC608 as in [ATECC608 wiring](#atecc608-wiring). Move it from I2C2 to
-      I2C3 (`PA8`, `PC9`) in CubeMX, and regenerate.
+- [x] Wire the ATECC608 as in [ATECC608 wiring](#atecc608-wiring) and set up
+      I2C1 in CubeMX. Done Dec 2, early: the read-only probe
+      (`ATECC_PROBE=1`) woke the chip and read revision `00 00 60 03`.
 - [ ] Port CryptoAuthLib and read the chip's serial number.
 - [ ] Write down the configuration, then generate a P-256 key on the chip and
       lock it as non-readable. **Locking is permanent**, so try it on the spare
@@ -776,6 +800,14 @@ When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
 
+- **Dec 2, 2026:** Moved CAN1 to `PA11` and `PA12` on the micro-USB connector
+  CN13, through a cut USB cable, after checking that U18 (EMIF02-USB03F2)
+  doesn't affect CAN. The CAN smoke test passed there. That freed I2C1 on
+  `PB8` and `PB9` for the ATECC608B, which replaced the I2C2 placeholder in
+  CubeMX. The new read-only probe (`ATECC_PROBE=1`) woke the chip and read its
+  revision. The microSD adapter and I2C3 become the fallback. Added
+  [system_connections.md](documentation/system_connections.md), which traces
+  every pin in the `.ioc`.
 - **Nov 30, 2026:** Raised the main stack from 1 KB to 2 KB and its MPU guard
   (region 6) from 32 to 256 bytes, in CubeMX. All five MPU tests now pass.
 - **Nov 29, 2026:** Ran the MPU violation tests on the board, which finishes

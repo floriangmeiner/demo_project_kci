@@ -3,7 +3,8 @@
 Every pin set up in the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`),
 traced from the MCU outward, so each net can be walked from end to end.
 
-Traced on Dec 2, 2026, from the [B-04
+Traced on Dec 2, 2026, after CAN1 moved to CN13 and the ATECC608 to I2C1, from
+the [B-04
 schematic](../vendors/st_microelectronics/stm32f746g-disco/MB1191_B-04/mb1191-f746ngh6-b04-schematic.pdf)
 (MB1191 B-04) and the [Waveshare SN65HVD230 CAN board
 schematic](../vendors/waveshare/SN65HVD230_CAN_board/SN65HVD230-CAN-Board-Schematic.pdf).
@@ -33,7 +34,8 @@ Only pins in the `.ioc` are listed. If the `.ioc` changes, update this file.
   pull-ups, filter capacitors and unused connectors. A branch starts at the
   MCU pin unless it says otherwise.
 - `WS:` marks parts on the Waveshare CAN board, whose RefDes overlap the
-  DISCO's (both have a `P1`).
+  DISCO's (both have a `P1`). `AF:` marks pins and parts on the Adafruit
+  ATECC608 breakout.
 - U5 is the STM32F746NGH6, drawn as two units on schematic page 3: U5A (ports
   A, B, C, H, J, K) and U5B (ports D, E, F, G, I).
 - SB means solder bridge. "Open" means not fitted by default.
@@ -42,22 +44,27 @@ Only pins in the `.ioc` are listed. If the `.ioc` changes, update this file.
 
 | `.ioc` signal | Path, MCU outward | Branches |
 | ------------- | ----------------- | -------- |
-| CAN1_TX | (U5A.B4 PB9 ARD_D14 = EXT_SDA = DCMI_SDA) -> (CN7.9 SDA/D14) -> wire -> (WS:P1.1 CAN_TX) -> (WS:U1.1 D) | R46 2.7 kΩ to 3V3; EXT_SDA -> (CN2.1); DCMI_SDA -> R2 100 Ω -> (P1.27) camera; SB4 (open) -> (CN5.5 A4) |
-| CAN1_RX | (U5A.A7 PB8 ARD_D15 = EXT_SCL = DCMI_SCL) -> (CN7.10 SCL/D15) -> wire -> (WS:P1.2 CAN_RX) -> (WS:U1.4 R) | R54 2.7 kΩ to 3V3; EXT_SCL -> (CN2.3); DCMI_SCL -> R1 100 Ω -> (P1.28) camera; SB1 (open) -> (CN5.6 A5) |
+| CAN1_TX | (U5A.B15 PA12 OTG_FS_P) -> R125 0 Ω -> USB_FS1_P -> (CN13.3 DP) -> wire, green -> (WS:P1.1 CAN_TX) -> (WS:U1.1 D) | U18 on both sides of R125: OTG_FS_P -> (U18.C3 D+out), USB_FS1_P -> (U18.C1 D+in) |
+| CAN1_RX | (U5A.C15 PA11 OTG_FS_N) -> R132 0 Ω -> USB_FS1_N -> (CN13.2 DM) -> wire, white -> (WS:P1.2 CAN_RX) -> (WS:U1.4 R) | U18 on both sides of R132: OTG_FS_N -> (U18.D3 D-out), USB_FS1_N -> (U18.D1 D-in) |
 
+U18 is an EMIF02-USB03F2 USB filter. With R125 and R132 fitted, its 33 Ω
+series resistors are bypassed, so it only adds ESD diodes to GND and up to
+20 pF per line. CN13.1 (VBUS) and CN13.4 (ID) stay unconnected in the cable.
 WS:U1 is the SN65HVD230. Its bus side, CANH (WS:U1.7) and CANL (WS:U1.6), goes
-to WS:can1 pins 2 and 1. See [peripheral_CAN.md](peripheral_CAN.md#transceiver).
+to WS:can1 pins 2 and 1. See [peripheral_CAN.md](peripheral_CAN.md#transceiver)
+and [CAN wiring](../PLAN.md#can-wiring).
 
-## I2C2
+## I2C1
 
 | `.ioc` signal | Path, MCU outward | Branches |
 | ------------- | ----------------- | -------- |
-| I2C2_SDA | (U5B.D2 PF0 FMC_A0) -> (U4.G8 A0) | None |
-| I2C2_SCL | (U5B.E2 PF1 FMC_A1) -> (U4.G9 A1) | None |
+| I2C1_SCL | (U5A.A7 PB8 ARD_D15 = EXT_SCL = DCMI_SCL) -> (CN7.10 SCL/D15) -> wire -> (AF:SCL) | R54 2.7 kΩ to 3V3; AF:R5 10 kΩ to VCC; EXT_SCL -> (CN2.3); DCMI_SCL -> R1 100 Ω -> (P1.28) camera; SB1 (open) -> (CN5.6 A5) |
+| I2C1_SDA | (U5A.B4 PB9 ARD_D14 = EXT_SDA = DCMI_SDA) -> (CN7.9 SDA/D14) -> wire -> (AF:SDA) | R46 2.7 kΩ to 3V3; AF:R4 10 kΩ to VCC; EXT_SDA -> (CN2.1); DCMI_SDA -> R2 100 Ω -> (P1.27) camera; SB4 (open) -> (CN5.5 A4) |
 
-U4 is the SDRAM (MT48LC4M32B2B5-6A). These pins reach no connector, so nothing
-external can use this I2C2 setup. The ATECC608 is planned for I2C3; see
-[ATECC608 wiring](../PLAN.md#atecc608-wiring).
+AF is the Adafruit #4314 breakout with the ATECC608B, at 7-bit address `0x60`.
+Its VCC comes from the breadboard's 3.3 V rail. CN2 and the camera connector
+(P1) stay empty, or whatever is plugged in shares the bus. See [ATECC608
+wiring](../PLAN.md#atecc608-wiring).
 
 ## USART1 (virtual COM port)
 

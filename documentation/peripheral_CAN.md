@@ -3,15 +3,16 @@
 How CAN1 is set up on the STM32F746G-DISCO to talk to the CANopen IO module.
 
 These values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`),
-and `MX_CAN1_Init` matches them. Tested on hardware on Nov 29, 2026: see
+and `MX_CAN1_Init` matches them. Tested on hardware on Nov 29, 2026, on
+`PB8` and `PB9`, and again on Dec 2 after moving to `PA11` and `PA12`: see
 [Smoke test](#smoke-test).
 
 ## Settings
 
 | Setting               | Value        | Result                                        |
 | --------------------- | ------------ | --------------------------------------------- |
-| CAN1 RX               | `PB8`        | CN7 pin 10 (D15)                              |
-| CAN1 TX               | `PB9`        | CN7 pin 9 (D14)                               |
+| CAN1 RX               | `PA11`, AF9  | CN13 pin 2 (micro-USB D-)                     |
+| CAN1 TX               | `PA12`, AF9  | CN13 pin 3 (micro-USB D+)                     |
 | APB1 clock            | 54 MHz       | Clock source for CAN1                         |
 | Prescaler             | 6            | 111.1 ns per time quantum (TQ)                |
 | Time segment 1        | 15 TQ        | With the 1 TQ sync segment, 16 TQ before the sample |
@@ -23,9 +24,13 @@ and `MX_CAN1_Init` matches them. Tested on hardware on Nov 29, 2026: see
 | Automatic retransmission | Enabled   | A frame that hits an error or loses arbitration is sent again |
 | Automatic bus-off management | Enabled | The controller can rejoin the bus after heavy errors |
 
-PB8 and PB9 also go to CN2 and the camera connector, with 2.7 kohm pull-ups to
-3.3 V. Both connectors stay empty, and the transceiver needs 3.3 V logic. See
-[Pin assignments](../PLAN.md#pin-assignments).
+CAN1 moved from `PB8` and `PB9` on the Arduino header to CN13 on Dec 2, to free
+I2C1 for the ATECC608. A micro-USB plug cable connects CN13 to the
+transceiver: D+ (green) to CAN_TX, D- (white) to CAN_RX, VBUS not connected.
+On the board, the lines pass a USB filter, U18, which doesn't affect CAN. Keep
+USB_OTG_FS disabled, and never plug a USB cable into CN13. See [CAN
+wiring](../PLAN.md#can-wiring) and
+[system_connections.md](system_connections.md#can1).
 
 ## Transceiver
 
@@ -38,16 +43,16 @@ From the schematic (dated 2011; check the labels printed on your board):
 
 | Board pin | Signal | SN65HVD230 pin | Connect to |
 | --------- | ------ | -------------- | ---------- |
-| P1 pin 1 | CAN_TX | 1 (D, driver input) | `PB9`, CN7 pin 9 |
-| P1 pin 2 | CAN_RX | 4 (R, receiver output) | `PB8`, CN7 pin 10 |
-| P1 pin 3 | GND | 2 (GND) | GND, CN6 pin 6 |
-| P1 pin 4 | 3.3 V | 3 (VCC) | 3.3 V, CN6 pin 4 |
+| P1 pin 1 | CAN_TX | 1 (D, driver input) | `PA12`, CN13 pin 3 (D+) |
+| P1 pin 2 | CAN_RX | 4 (R, receiver output) | `PA11`, CN13 pin 2 (D-) |
+| P1 pin 3 | GND | 2 (GND) | Breadboard GND rail |
+| P1 pin 4 | 3.3 V | 3 (VCC) | Breadboard 3.3 V rail |
 | can1 pin 2 | CANH | 7 | The module's CANH |
 | can1 pin 1 | CANL | 6 | The module's CANL |
 
 What this means for the board:
 
-- **3.3 V logic, so it's safe on `PB8`.** The chip runs from the 3.3 V pin,
+- **3.3 V logic, so it's safe on `PA11`.** The chip runs from the 3.3 V pin,
   and its receiver output swings only to that supply. The datasheet limits the
   D and R pins to VCC + 0.5 V.
 - **It has a 120 ohm terminator, R2, across CANH and CANL,** soldered in with
@@ -193,7 +198,10 @@ Results on Nov 29, 2026:
 | Inputs | The push button and both E-stop contacts show on `0x184` |
 | Errors | TEC and REC 0 throughout, no EMCY frames |
 
-Problems found on the way:
+On Dec 2 the same test passed again with CAN1 on `PA11` and `PA12` through
+CN13.
+
+Problems found on the way, on Nov 29:
 
 - **No loop from TX back to RX at first.** CAN1's last error code was "bit
   dominant", and driving `PB9` low by hand left `PB8` high. The cause was a

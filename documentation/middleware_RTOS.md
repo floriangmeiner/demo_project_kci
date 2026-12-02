@@ -102,6 +102,7 @@ What each one does:
   [Heartbeat](peripheral_GPIO.md#heartbeat).
 - **`canOpenTask`:** polls the module's inputs over SDO, watches its heartbeat,
   and applies output commands. For now it runs the CAN smoke test,
+  after the read-only ATECC608 probe in `ATECC_PROBE=1` builds,
   `app/src/can_smoke.c`, until the CANopen master replaces it in Slice 5. See
   [Smoke test](peripheral_CAN.md#smoke-test).
 - **`linkTask`:** owns the UDP socket and session keys, runs the handshake,

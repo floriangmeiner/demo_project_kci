@@ -11,18 +11,19 @@ module over CAN, and sends that state to the Pi over an encrypted, authenticated
 Ethernet link. The Pi displays the state and can send commands back to set the
 module's outputs.
 
-**Status (Nov 30, 2026):** in progress; Slice 1, bring-up, is done. The core
-(encrypted link, link attacks and signed boot) is due Dec 18, 2026, and the
-full demo Jan 22, 2027. CAN, Ethernet, QSPI, the UART, the LEDs, the user button
-and the MPU are configured in CubeMX, and the generated code builds with no
-warnings. The on-board debugger runs J-Link firmware. The current build, with
+**Status (Dec 2, 2026):** in progress; Slice 1, bring-up, is done. The core
+(encrypted link, link attacks and signed boot) is due Dec 18, 2026, and the full
+demo Jan 22, 2027. CAN, Ethernet, QSPI, I2C1, the UART, the LEDs, the user
+button and the MPU are configured in CubeMX, and the generated code builds with
+no warnings. The on-board debugger runs J-Link firmware. The current build, with
 the MPU, fault reporting and an LD1 heartbeat, flashes and runs on the board,
 and answers pings over Ethernet in about 0.5 ms. Deliberate MPU violation tests
 all raise the expected faults. It's traced with SEGGER SystemView, and sends a
 boot line over the UART to the virtual COM port. A CAN smoke test drives the
-Beckhoff CANopen module's outputs and reads its inputs. No other application
-code exists yet, so everything below describes the planned design. See [PLAN.md](PLAN.md) for the
-schedule and [TODO.md](TODO.md) for open questions.
+Beckhoff CANopen module's outputs and reads its inputs, and a read-only probe
+wakes the ATECC608B secure element on I2C1. No other application code exists
+yet, so everything below describes the planned design. See [PLAN.md](PLAN.md)
+for the schedule and [TODO.md](TODO.md) for open questions.
 
 ## Documentation
 
@@ -86,7 +87,7 @@ schedule and [TODO.md](TODO.md) for open questions.
 | (update slots A and B)   |    static IPs    | (demos only)         |
 +---+--------------+-------+                  +--------+-------------+
     |              |                                   |
-    | I2C3         | CAN1: PB9 TX, PB8 RX              | I2C (optional)
+    | I2C1         | CAN1 on CN13: PA12 TX, PA11 RX    | I2C (optional)
     |              |                                   |
 +---+------+  +----+---------+                   +-----+--------+
 | ATECC608 |  | CAN          |                   | I2C IMU      |

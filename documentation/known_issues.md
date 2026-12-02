@@ -33,8 +33,8 @@ Work still to be done goes in [TODO.md](../TODO.md), not here.
 
 - **Seen:** Nov 29, 2026
 - **Symptom:** Every CAN frame goes unacknowledged. CAN1's last error code is
-  "bit dominant", and driving `PB9` (CAN TX) low by hand leaves `PB8` (CAN RX)
-  high.
+  "bit dominant", and driving CAN TX low by hand leaves CAN RX high. (CAN1 was
+  on `PB9` TX and `PB8` RX then; it's on `PA12` and `PA11` since Dec 2.)
 - **Cause:** A jumper on the Waveshare transceiver board's can1 header. That
   header is the bus connection (CANH and CANL), not a termination jumper, so
   the jumper shorted the bus. The transceiver can't drive a dominant level

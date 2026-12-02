@@ -49,6 +49,7 @@ Run these from the repo root.
 | Delete the build output | `make clean` |
 | Build without SystemView tracing | `make clean && make FW_SYSVIEW=0` |
 | Flash MPU violation test n (1 to 5) | `make clean && make flash MPU_TEST=n`; see [Tests](core_cortexM7.md#tests) |
+| Flash the read-only ATECC608 probe | `make clean && make flash ATECC_PROBE=1`; see [ATECC608 wiring](../PLAN.md#atecc608-wiring) |
 | Debug | Open `tools/debug/kepler_demo_ozone_setup.jdebug` in Ozone |
 | Trace | Start SystemView; see [tracing_systemview.md](tracing_systemview.md) |
 | Check the tools | `tools/embedded_dev_tooling/toolchain.sh verify stm32` |
@@ -158,7 +159,7 @@ link error, or a build missing half the HAL.
 | You do | What changes in our build |
 | ------ | ------------------------- |
 | Change settings and click Generate Code | Nothing to do. The next `make` reads the new lists, and rebuilds everything because a makefile changed |
-| Turn on a peripheral, such as I2C3 in Slice 8 | CubeMX adds the HAL file to its list, and our build picks it up |
+| Turn on a peripheral, such as I2C1 for the ATECC608 | CubeMX adds the HAL file to its list, and our build picks it up |
 | Add a `.c` file to `app/src/` | Picked up automatically: `app/Makefile` builds every `.c` file there |
 | Edit the generated Makefile | Don't. CubeMX overwrites it |
 
@@ -202,7 +203,7 @@ bytes of read-only data, though the code itself was already identical.
 ## Compiler and linker settings
 
 Set in [`mk/common.mk`](../mk/common.mk) and [`app/Makefile`](../app/Makefile).
-They match the generated Makefile's, with four additions.
+They match the generated Makefile's, with the additions marked **Added**.
 
 | Setting | Value | Notes |
 | ------- | ----- | ----- |
@@ -210,6 +211,7 @@ They match the generated Makefile's, with four additions.
 | Defines | `USE_HAL_DRIVER`, `STM32F746xx` | From CubeMX |
 | SystemView switch | `-DFW_SYSVIEW=1` | **Added**, in `app/Makefile`'s `FW_DEFS`, for every file. `make FW_SYSVIEW=0` turns tracing off |
 | MPU test switch | `-DMPU_TEST=0` | **Added**, in `FW_DEFS`. `make MPU_TEST=n` builds violation test n; 0 builds none |
+| ATECC608 probe switch | `-DATECC_PROBE=0` | **Added**, in `FW_DEFS`. `make ATECC_PROBE=1` runs the read-only probe once in `canOpenTask`; 0 builds none |
 | Optimization | `-Og` | `FW_OPT`; same as CubeMX's default |
 | Debug info | `-g -gdwarf-2` | When `FW_DEBUG=1`, the default |
 | Warnings | `-Wall` everywhere; also `-Wextra` for `app/` | **Added.** The HAL, lwIP and SEGGER code give many `-Wextra` warnings, which would hide ours |

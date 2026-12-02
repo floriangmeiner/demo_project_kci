@@ -97,6 +97,8 @@ flowchart LR
 
 - **`MPU_TEST` picks one MPU violation test** to build into `defaultTask`;
   the default, 0, builds none. See [Tests](core_cortexM7.md#tests).
+- **`ATECC_PROBE=1` builds the read-only ATECC608 probe** into `canOpenTask`;
+  the default, 0, builds none. See `app/inc/atecc_probe.h`.
 - **The SEGGER sources are only built when `FW_SYSVIEW` is 1,** the default.
   `fw_version.h` is only included by `trace.c`, so a new version rebuilds just
   that file.
@@ -138,7 +140,8 @@ flowchart LR
     SEGGER_SRC["SEGGER_SRC<br/>RTT and SystemView sources"]
     SEGGER_INC["SEGGER_INC<br/>app/config first, then the submodules"]
     MPU_TEST["MPU_TEST<br/>0 by default"]
-    FW_DEFS["FW_DEFS<br/>-DFW_SYSVIEW, -DMPU_TEST"]
+    ATECC_PROBE["ATECC_PROBE<br/>0 by default"]
+    FW_DEFS["FW_DEFS<br/>-DFW_SYSVIEW, -DMPU_TEST,<br/>-DATECC_PROBE"]
     SRCS
     INCLUDES["INCLUDES<br/>+ app/inc, build/app/gen"]
     LDSCRIPT_FILE
@@ -157,6 +160,7 @@ flowchart LR
   FW_SYSVIEW --> SEGGER_INC --> INCLUDES
   FW_SYSVIEW --> FW_DEFS --> FW_COMMON
   MPU_TEST --> FW_DEFS
+  ATECC_PROBE --> FW_DEFS
   C_INCLUDES --> CUBE_INC --> INCLUDES
   C_DEFS --> CUBE_DEFS --> FW_COMMON
   MCU --> CUBE_MCU --> FW_COMMON
