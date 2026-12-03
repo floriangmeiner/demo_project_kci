@@ -554,9 +554,15 @@ Slice 5.
   STM32 logs the ground station as lost after 3000 ms without a valid TC. The
   first daemon is in `ground_station/`, managed with uv: `kepler-ground
   daemon` owns the link and logs changes, and `status`, `on`, `off` and `set`
-  ask it over a local socket. Tested against a fake STM32 on localhost; not
-  yet with the board. It logs changes rather than printing every Status as
-  the stream above shows; that's still to decide.
+  ask it over a local socket. It logs changes rather than printing every
+  Status as the stream above shows; that's still to decide.
+- Dec 3: tested end to end on the board, with the laptop as the ground
+  station and SystemView recording. The STM32 logs `ground station found`
+  when the daemon starts, and `lost` about 3 s after it stops. `kepler-ground
+  on` and `off` drive the module's outputs. Pressing the push button on input
+  3 shows in the daemon log as Inputs `0x14`, and releasing it as `0x10`.
+  Input 5 (`0x10`) is the E-stop's normally closed contact, so it reads 1 at
+  rest. This meets the slice's "Done when" except the clip and the Pi.
 
 ## Slice 3 (week of Dec 7): Secure Link and Link Attacks
 
