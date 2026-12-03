@@ -11,7 +11,9 @@
 #                  0, the default, builds none. See app/inc/mpu_test.h
 #   ATECC_PROBE=1  run the read-only ATECC608 probe once in canOpenTask;
 #                  0, the default, builds none. See app/inc/atecc_probe.h
-# Run `make clean` after changing a setting; see documentation/build_system.md.
+#   CAN_SMOKE=1    run the CAN smoke test in canOpenTask; it never returns.
+#                  0, the default, builds none. See app/inc/can_smoke.h
+# Changing a setting rebuilds everything; see documentation/build_system.md.
 #
 # See documentation/build_system.md.
 
@@ -87,6 +89,10 @@ FW_DEFS  += -DMPU_TEST=$(MPU_TEST)
 # ATECC608 bring-up probe: read-only, a debug aid only
 ATECC_PROBE ?= 0
 FW_DEFS     += -DATECC_PROBE=$(ATECC_PROBE)
+
+# CAN smoke test against the BK5120: a bring-up aid, replaced in Slice 5
+CAN_SMOKE ?= 0
+FW_DEFS   += -DCAN_SMOKE=$(CAN_SMOKE)
 
 include $(ROOT)/mk/common.mk
 

@@ -1,8 +1,8 @@
 /*
  * ATECC608 probe: checks that the chip answers on I2C1, without changing it.
  *
- * Build it in with `make ATECC_PROBE=1` (run `make clean` first). The
- * default, ATECC_PROBE=0, builds no probe code.
+ * Build it in with `make ATECC_PROBE=1`. The default, ATECC_PROBE=0, builds
+ * no probe code.
  *
  * It wakes the chip, checks the wake response, reads the revision with the
  * Info command and puts the chip back to sleep. It never writes the

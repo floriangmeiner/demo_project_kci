@@ -97,6 +97,8 @@ flowchart LR
 
 - **`MPU_TEST` picks one MPU violation test** to build into `defaultTask`;
   the default, 0, builds none. See [Tests](core_cortexM7.md#tests).
+- **`CAN_SMOKE=1` builds the CAN smoke test** into `canOpenTask`, where it
+  runs forever; the default, 0, builds none.
 - **`ATECC_PROBE=1` builds the read-only ATECC608 probe** into `canOpenTask`;
   the default, 0, builds none. See `app/inc/atecc_probe.h`.
 - **The SEGGER sources are only built when `FW_SYSVIEW` is 1,** the default.
@@ -141,7 +143,8 @@ flowchart LR
     SEGGER_INC["SEGGER_INC<br/>app/config first, then the submodules"]
     MPU_TEST["MPU_TEST<br/>0 by default"]
     ATECC_PROBE["ATECC_PROBE<br/>0 by default"]
-    FW_DEFS["FW_DEFS<br/>-DFW_SYSVIEW, -DMPU_TEST,<br/>-DATECC_PROBE"]
+    CAN_SMOKE["CAN_SMOKE<br/>0 by default"]
+    FW_DEFS["FW_DEFS<br/>-DFW_SYSVIEW, -DMPU_TEST,<br/>-DATECC_PROBE, -DCAN_SMOKE"]
     SRCS
     INCLUDES["INCLUDES<br/>+ app/inc, build/app/gen"]
     LDSCRIPT_FILE
@@ -161,6 +164,7 @@ flowchart LR
   FW_SYSVIEW --> FW_DEFS --> FW_COMMON
   MPU_TEST --> FW_DEFS
   ATECC_PROBE --> FW_DEFS
+  CAN_SMOKE --> FW_DEFS
   C_INCLUDES --> CUBE_INC --> INCLUDES
   C_DEFS --> CUBE_DEFS --> FW_COMMON
   MCU --> CUBE_MCU --> FW_COMMON
@@ -196,4 +200,4 @@ flowchart LR
 | The root `Makefile` | Nothing | It only starts the sub-make and runs tools |
 | A new commit, or uncommitted changes appearing or going | `trace.c`, then the link | The version changes, so `fw_version.h` is rewritten |
 | A SEGGER submodule moved to another tag | The SEGGER files that changed, and every file including a changed SEGGER header | Its sources and headers are dependencies like any others |
-| **Only a flag on the command line, such as `FW_OPT=-O2` or `FW_SYSVIEW=0`** | **Nothing** | Make tracks files, not flags. Run `make clean` first. Fixing this is part of the deferred variants plan in [TODO.md](../TODO.md#build) |
+| A flag on the command line, such as `FW_OPT=-O2` or `CAN_SMOKE=1` | Everything | Since Dec 2, `mk/common.mk` writes the flags to `build/app/build_flags.txt` and rewrites it only when they change; every object depends on it |

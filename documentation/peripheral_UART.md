@@ -13,10 +13,11 @@ and the reset button. To watch it, run `screen /dev/ttyACM0 115200` before
 resetting the board. Receiving and DMA aren't tested yet; they come with the
 console in Slice 2.
 
-**Who writes to it now:** besides the boot line, `canOpenTask` prints the CAN
-smoke test's output ([Smoke test](peripheral_CAN.md#smoke-test)), ATECC608
-probe builds print the probe's result just before it, and MPU test builds
-print which test they run. All of it is polled `HAL_UART_Transmit`, and
+**Who writes to it now:** a normal build prints only the boot line. Debug
+builds add more: `CAN_SMOKE=1` builds print the CAN smoke test's output from
+`canOpenTask` ([Smoke test](peripheral_CAN.md#smoke-test)), `ATECC_PROBE=1`
+builds print the ATECC608 probe's result before it, and MPU test builds print
+which test they run. All of it is polled `HAL_UART_Transmit`, and
 nothing stops two threads sending at once: the HAL refuses the second caller,
 so its line is lost. For now the smoke test waits 200 ms so the boot line
 goes first. The Slice 2 console needs one owner for the UART, such as a

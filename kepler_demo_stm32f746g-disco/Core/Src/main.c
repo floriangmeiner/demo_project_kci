@@ -30,7 +30,7 @@
 #endif
 /* CAN smoke test, in app/; FW_SYSVIEW is only defined in our build */
 #ifdef FW_SYSVIEW
-#include "can_smoke.h"
+#include "can_smoke.h"  /* CAN_SMOKE=1 builds the CAN smoke test */
 #include "mpu_test.h"   /* MPU_TEST=n builds violation test n; 0 is none */
 #include "atecc_probe.h" /* ATECC_PROBE=1 builds the ATECC608 probe */
 #endif
@@ -574,8 +574,8 @@ void StartCanOpenTask(void *argument)
   /* Does nothing unless built with ATECC_PROBE=1; read-only, then returns */
   atecc_probe_run(&hi2c1, &huart1);
 #endif
-  /* CAN smoke test against the BK5120 coupler; never returns. Prints to
-   * /dev/ttyACM0. The CANopen master replaces it in Slice 5. */
+  /* Does nothing unless built with CAN_SMOKE=1; then it runs the CAN smoke
+   * test against the BK5120 and never returns. Prints to /dev/ttyACM0. */
 #if defined(FW_SYSVIEW) && !MPU_TEST
   /* Left out of MPU test builds, so the two don't share the UART */
   can_smoke_run(&hcan1, &huart1);

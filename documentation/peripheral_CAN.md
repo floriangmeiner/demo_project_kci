@@ -173,8 +173,10 @@ configuration for good. Which one to use is still to decide; see
 ### Smoke test
 
 `app/src/can_smoke.c`, run from `canOpenTask`, is a temporary test of the bus
-and the coupler. The CANopen master in Slice 5 replaces it. It prints each
-step and every frame to `/dev/ttyACM0` at 115200 8N1:
+and the coupler. The CANopen master in Slice 5 replaces it. Since Dec 2 it's
+off by default, so `canOpenTask` is free for the application; run it with
+`make flash CAN_SMOKE=1`. It prints each step and every frame to
+`/dev/ttyACM0` at 115200 8N1:
 
 1. Listens for 1 s.
 2. Sends NMT reset communication and waits up to 10 s for the boot-up frame.

@@ -171,9 +171,9 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
   Slice 4 then adds an application linker script at `0x08040000`, an image
   header with the version, and `make sign`. Slice 6 adds loading a QSPI slot
   with the J-Link.
-  - **Until then, beware:** `make` doesn't rebuild when only flags change. After
-    passing different settings on the command line, such as `FW_OPT=-O2`, run
-    `make clean` first, or the build mixes old and new object files.
+  - **Fixed Dec 2 without variants:** `make` now rebuilds everything when the
+    flags change, such as `FW_OPT=-O2` or `CAN_SMOKE=1` on the command line.
+    It still builds one variant at a time into `build/app/`.
 
 ### Tests
 

@@ -59,15 +59,25 @@ OBJS := $(patsubst $(ROOT)/%,$(OBJDIR)/%.o,$(SRCS))
 # Rebuild everything if a makefile changes, including the generated one.
 FW_MAKEFILES := $(MAKEFILE_LIST)
 
-$(OBJDIR)/%.c.o: $(ROOT)/%.c $(FW_MAKEFILES)
+# Rebuild everything if the shared flags change, such as a setting given on
+# the command line (make CAN_SMOKE=1). The flags are written to a file that
+# is only replaced when they differ, so an unchanged build rebuilds nothing.
+FW_FLAGS_FILE := $(OUT)/build_flags.txt
+$(shell mkdir -p $(OUT) && \
+  printf '%s\n' '$(FW_COMMON)' > $(FW_FLAGS_FILE).new && \
+  (cmp -s $(FW_FLAGS_FILE).new $(FW_FLAGS_FILE) || \
+   mv $(FW_FLAGS_FILE).new $(FW_FLAGS_FILE)); \
+  rm -f $(FW_FLAGS_FILE).new)
+
+$(OBJDIR)/%.c.o: $(ROOT)/%.c $(FW_MAKEFILES) $(FW_FLAGS_FILE)
 	@mkdir -p $(@D)
 	$(CC) -c $(FW_CFLAGS) $< -o $@
 
-$(OBJDIR)/%.s.o: $(ROOT)/%.s $(FW_MAKEFILES)
+$(OBJDIR)/%.s.o: $(ROOT)/%.s $(FW_MAKEFILES) $(FW_FLAGS_FILE)
 	@mkdir -p $(@D)
 	$(AS) -c $(FW_ASFLAGS) $< -o $@
 
-$(OBJDIR)/%.S.o: $(ROOT)/%.S $(FW_MAKEFILES)
+$(OBJDIR)/%.S.o: $(ROOT)/%.S $(FW_MAKEFILES) $(FW_FLAGS_FILE)
 	@mkdir -p $(@D)
 	$(AS) -c $(FW_ASFLAGS) $< -o $@
 

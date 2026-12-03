@@ -26,6 +26,8 @@
  */
 #include "can_smoke.h"
 
+#if CAN_SMOKE
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -556,3 +558,5 @@ void can_smoke_run(CAN_HandleTypeDef *hcan, UART_HandleTypeDef *huart)
     }
   }
 }
+
+#endif /* CAN_SMOKE */

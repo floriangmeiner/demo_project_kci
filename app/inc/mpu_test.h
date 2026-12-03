@@ -2,9 +2,9 @@
  * MPU violation tests: each one breaks one MPU rule on purpose, so the fault
  * handlers can be checked on the board.
  *
- * Choose one test at build time with `make MPU_TEST=n` (run `make clean`
- * first). The default, MPU_TEST=0, builds no test code, so a normal or
- * release build never contains one.
+ * Choose one test at build time with `make MPU_TEST=n`. The default,
+ * MPU_TEST=0, builds no test code, so a normal or release build never
+ * contains one.
  *
  *   1  Read address 0x0                 region 5, null guard
  *   2  Execute an instruction from RAM  region 3, RAM is never executable

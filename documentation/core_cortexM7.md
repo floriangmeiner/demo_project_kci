@@ -277,7 +277,7 @@ fault log moves it to RAM that survives reset, and adds the reset reason.
 Each test breaks one rule on purpose. They go in a debug build only, following
 the plan's guardrail on debug paths.
 
-The tests are in `app/src/mpu_test.c`. Build one with `make clean` and then
+The tests are in `app/src/mpu_test.c`. Build and flash one with
 `make flash MPU_TEST=n`, where n is the test number below. It runs in
 `defaultTask` 1 s after boot, prints which test it is to `/dev/ttyACM0`, and
 then breaks the rule. The CAN smoke test is left out of these builds. The

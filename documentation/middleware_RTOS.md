@@ -101,10 +101,10 @@ What each one does:
   LD1 at 1 Hz as a heartbeat, which also shows the scheduler is running. See
   [Heartbeat](peripheral_GPIO.md#heartbeat).
 - **`canOpenTask`:** polls the module's inputs over SDO, watches its heartbeat,
-  and applies output commands. For now it runs the CAN smoke test,
-  after the read-only ATECC608 probe in `ATECC_PROBE=1` builds,
-  `app/src/can_smoke.c`, until the CANopen master replaces it in Slice 5. See
-  [Smoke test](peripheral_CAN.md#smoke-test).
+  and applies output commands. For now it idles. Debug builds can run the
+  read-only ATECC608 probe (`ATECC_PROBE=1`) and then the CAN smoke test
+  (`CAN_SMOKE=1`, `app/src/can_smoke.c`) in it. See [Smoke
+  test](peripheral_CAN.md#smoke-test).
 - **`linkTask`:** owns the UDP socket and session keys, runs the handshake,
   encrypts telemetry and decrypts commands.
 

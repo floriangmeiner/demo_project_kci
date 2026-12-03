@@ -7,8 +7,9 @@ Last checked on Nov 30, 2026. The build gives no warnings, and flashing works
 on the board. On Nov 27, before our own application code was added, the image
 built with SystemView tracing off (`FW_SYSVIEW=0`) was byte-for-byte identical
 to the one CubeMX's own Makefile produces, which showed our makefiles build
-the generated code correctly. Since the CAN smoke test was added on Nov 29,
-the two images differ, as expected; see [Checking our build matches
+the generated code correctly. From Nov 29 to Dec 2 the CAN smoke test made the
+two images differ. Since Dec 2 it's off by default, and they're identical
+again; see [Checking our build matches
 CubeMX's](#checking-our-build-matches-cubemxs).
 
 ## Getting the code
@@ -47,9 +48,10 @@ Run these from the repo root.
 | Build and flash | `make flash` |
 | Show section sizes | `make size` |
 | Delete the build output | `make clean` |
-| Build without SystemView tracing | `make clean && make FW_SYSVIEW=0` |
-| Flash MPU violation test n (1 to 5) | `make clean && make flash MPU_TEST=n`; see [Tests](core_cortexM7.md#tests) |
-| Flash the read-only ATECC608 probe | `make clean && make flash ATECC_PROBE=1`; see [ATECC608 wiring](../PLAN.md#atecc608-wiring) |
+| Build without SystemView tracing | `make FW_SYSVIEW=0` |
+| Flash MPU violation test n (1 to 5) | `make flash MPU_TEST=n`; see [Tests](core_cortexM7.md#tests) |
+| Flash the CAN smoke test | `make flash CAN_SMOKE=1`; see [Smoke test](peripheral_CAN.md#smoke-test) |
+| Flash the read-only ATECC608 probe | `make flash ATECC_PROBE=1`; see [ATECC608 wiring](../PLAN.md#atecc608-wiring) |
 | Debug | Open `tools/debug/kepler_demo_ozone_setup.jdebug` in Ozone |
 | Trace | Start SystemView; see [tracing_systemview.md](tracing_systemview.md) |
 | Check the tools | `tools/embedded_dev_tooling/toolchain.sh verify stm32` |
@@ -188,12 +190,15 @@ make
 on Nov 27, both before and after adding SystemView. The last two commands go
 back to the normal build.
 
-**The check no longer applies.** Since Nov 29 our build also compiles
-`app/src/can_smoke.c` and `app/src/mpu_test.c`, and main.c calls the smoke
-test whenever `FW_SYSVIEW` is defined, even as 0. CubeMX's Makefile doesn't
-define it, so its build leaves those calls out. The images now differ by
-design. Two clean builds of the same commit should still give identical
-images, which is a possible regression check; see [TODO.md](../TODO.md).
+**It applies again since Dec 2.** From Nov 29, main.c called the CAN smoke
+test whenever `FW_SYSVIEW` was defined, even as 0, so the images differed. Now
+the smoke test, the MPU tests and the ATECC608 probe are each behind their own
+switch (`CAN_SMOKE`, `MPU_TEST`, `ATECC_PROBE`), all 0 by default. With them
+off, their files compile to nothing and the calls in main.c are empty inline
+functions, so `cmp` printed nothing again on Dec 2. It only holds with all
+three switches at 0. Two clean builds of the same commit should also give
+identical images, which is a possible regression check; see
+[TODO.md](../TODO.md).
 
 The images only matched after adding `-fmacro-prefix-map`. Before that, our
 build's lwIP assert messages, which contain the source file's path from
@@ -211,6 +216,7 @@ They match the generated Makefile's, with the additions marked **Added**.
 | Defines | `USE_HAL_DRIVER`, `STM32F746xx` | From CubeMX |
 | SystemView switch | `-DFW_SYSVIEW=1` | **Added**, in `app/Makefile`'s `FW_DEFS`, for every file. `make FW_SYSVIEW=0` turns tracing off |
 | MPU test switch | `-DMPU_TEST=0` | **Added**, in `FW_DEFS`. `make MPU_TEST=n` builds violation test n; 0 builds none |
+| CAN smoke test switch | `-DCAN_SMOKE=0` | **Added**, in `FW_DEFS`. `make CAN_SMOKE=1` runs the smoke test in `canOpenTask`; 0 builds none |
 | ATECC608 probe switch | `-DATECC_PROBE=0` | **Added**, in `FW_DEFS`. `make ATECC_PROBE=1` runs the read-only probe once in `canOpenTask`; 0 builds none |
 | Optimization | `-Og` | `FW_OPT`; same as CubeMX's default |
 | Debug info | `-g -gdwarf-2` | When `FW_DEBUG=1`, the default |
@@ -240,10 +246,13 @@ just `trace.c`, which includes it, and an unchanged version rebuilds nothing.
 SystemView shows the version in the application name. A build from
 uncommitted changes ends in `-dirty`.
 
-**Settings on the command line, such as `FW_SYSVIEW=0`, aren't tracked:**
-make only notices changed files. Run `make clean` after changing one, or the
-build mixes old and new object files. The deferred variants plan in
-[TODO.md](../TODO.md#build) would fix this.
+**Settings on the command line, such as `FW_SYSVIEW=0` or `CAN_SMOKE=1`,
+rebuild everything when they change.** Make only notices changed files, so
+`mk/common.mk` writes the shared compiler flags to `build/app/build_flags.txt`,
+and only replaces that file when the flags differ. Every object depends on it.
+Before Dec 2 this was missing, and `make CAN_SMOKE=1` after a default build
+did nothing. There's still one build folder, so switching settings back and
+forth rebuilds each time.
 
 The linker script gives the firmware two regions:
 

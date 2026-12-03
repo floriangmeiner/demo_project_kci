@@ -159,7 +159,7 @@ chip reports revision `00 00 60 03`.
   user labels `I2C1_SCL` and `I2C1_SDA`. The Rise Time matches the fast edges
   of the 2.1 kohm pull-ups; a larger value would make the clock run faster
   than 100 kHz.
-- **Probe:** `make clean && make flash ATECC_PROBE=1` wakes the chip, reads
+- **Probe:** `make flash ATECC_PROBE=1` wakes the chip, reads
   its revision and puts it back to sleep, without writing anything. Passed
   Dec 2. See [app/inc/atecc_probe.h](app/inc/atecc_probe.h).
 
@@ -482,10 +482,12 @@ Rules:
   master has to send SYNC regularly, or set the PDOs to event-driven over SDO.
   The coupler also takes about 3.8 s to answer an NMT reset.
 - `app/src/can_smoke.c` stays in `canOpenTask` until Slice 5 replaces it.
+  Since Dec 2 it only builds with `CAN_SMOKE=1`, so `canOpenTask` is free for
+  Slice 2.
 
 ## Slice 2 (week of Nov 30): Unencrypted End-to-End
 
-**Estimate:** 3 working days. **Status:** Not started
+**Estimate:** 3 working days. **Status:** In progress (started Dec 2)
 
 **Done when:** a button press shows on the Pi, and the `set` command drives an
 LED. Record a clip.
@@ -517,6 +519,10 @@ outputs, so this slice doesn't depend on CAN.
       stream and the `set` command.
 
 **Notes:**
+
+- Dec 2: the CAN smoke test is now behind `CAN_SMOKE=1`, off by default, so
+  `canOpenTask` is free for the button and LEDs. With all the debug switches
+  off, the `FW_SYSVIEW=0` image is byte-for-byte identical to CubeMX's again.
 
 ## Slice 3 (week of Dec 7): Secure Link and Link Attacks
 
@@ -800,6 +806,8 @@ When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
 
+- **Dec 2, 2026:** Started Slice 2. Put the CAN smoke test behind a
+  `CAN_SMOKE` build switch, off by default, to free `canOpenTask`.
 - **Dec 2, 2026:** Moved CAN1 to `PA11` and `PA12` on the micro-USB connector
   CN13, through a cut USB cable, after checking that U18 (EMIF02-USB03F2)
   doesn't affect CAN. The CAN smoke test passed there. That freed I2C1 on
