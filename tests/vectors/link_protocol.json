@@ -1,0 +1,56 @@
+{
+  "about": "Test vectors for documentation/link_protocol.md, section Test vectors. The spec is the authority: if this file and the spec differ, fix this file. Read by the C tests (through a generated header) and the Python tests. Bytes are hex, first byte first.",
+
+  "tm": [
+    {
+      "name": "status",
+      "bytes": "08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01",
+      "apid": 16, "seq": 5, "uptime_ms": 123456,
+      "inputs": 1, "outputs": 2, "cmds_accepted": 3, "cmds_rejected": 1
+    },
+    {
+      "name": "cmd_ack",
+      "bytes": "08 21 c0 02 00 08 00 01 e2 a4 00 20 00 07 00",
+      "apid": 33, "seq": 2, "uptime_ms": 123556,
+      "tc_apid": 32, "tc_seq": 7, "result": 0
+    }
+  ],
+
+  "tc": [
+    {
+      "name": "set_outputs",
+      "bytes": "10 20 c0 07 00 01 03 01",
+      "apid": 32, "seq": 7, "mask": 3, "value": 1
+    },
+    {
+      "name": "keepalive",
+      "bytes": "10 22 c0 04 00 00 00",
+      "apid": 34, "seq": 4
+    }
+  ],
+
+  "stm32_discard": [
+    { "name": "too_short", "bytes": "10 20 c0 07 00 01", "check": 2 },
+    { "name": "version_1", "bytes": "30 20 c0 07 00 01 03 01", "check": 3 },
+    { "name": "segmented", "bytes": "10 20 00 07 00 01 03 01", "check": 3 },
+    { "name": "length_mismatch", "bytes": "10 20 c0 07 00 02 03 01", "check": 4 },
+    { "name": "trailing_byte", "bytes": "10 20 c0 07 00 01 03 01 00", "check": 4 },
+    { "name": "tm_at_stm32", "bytes": "08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01", "check": 5 }
+  ],
+
+  "stm32_reject": [
+    { "name": "unknown_apid", "bytes": "10 30 c0 08 00 01 03 01", "apid": 48, "seq": 8, "result": 1 },
+    { "name": "set_outputs_length_2", "bytes": "10 20 c0 09 00 02 03 01 00", "apid": 32, "seq": 9, "result": 2 },
+    { "name": "set_outputs_reserved_bit", "bytes": "10 20 c0 0a 00 01 40 40", "apid": 32, "seq": 10, "result": 3 },
+    { "name": "keepalive_nonzero", "bytes": "10 22 c0 05 00 00 01", "apid": 34, "seq": 5, "result": 3 },
+    { "name": "keepalive_length_1", "bytes": "10 22 c0 06 00 01 00 00", "apid": 34, "seq": 6, "result": 2 }
+  ],
+
+  "ground_discard": [
+    { "name": "tc_at_ground", "bytes": "10 20 c0 07 00 01 03 01", "check": 5 },
+    { "name": "status_short", "bytes": "08 10 c0 05 00 09 00 01 e2 40 01 02 00 03", "check": 4 },
+    { "name": "unknown_tm_apid", "bytes": "08 11 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01", "check": 6 },
+    { "name": "status_length_7", "bytes": "08 10 c0 05 00 07 00 01 e2 40 01 02 00 03", "check": 7 },
+    { "name": "status_reserved_bit", "bytes": "08 10 c0 05 00 09 00 01 e2 40 41 02 00 03 00 01", "check": 8 }
+  ]
+}

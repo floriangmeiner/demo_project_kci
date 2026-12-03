@@ -41,7 +41,7 @@ binary and their notices have to be kept.
 
 | Software              | Used for                 | License                     | License text                                                                 | Status  |
 | --------------------- | ------------------------ | --------------------------- | ---------------------------------------------------------------------------- | ------- |
-| Python                | Daemon, tools            | PSF License                 | [LICENSE](https://github.com/python/cpython/blob/main/LICENSE)               | Planned |
+| Python                | Daemon, tools            | PSF License                 | [LICENSE](https://github.com/python/cpython/blob/main/LICENSE)               | In use (3.11 or later; standard library only) |
 | `cryptography`        | Daemon, signing tools    | Apache-2.0 or BSD-3-Clause  | [LICENSE](https://github.com/pyca/cryptography/blob/main/LICENSE)            | Planned |
 | tcpdump               | Packet capture for demos | BSD                         | [LICENSE](https://github.com/the-tcpdump-group/tcpdump/blob/master/LICENSE)  | Planned |
 | Raspberry Pi OS       | Operating system         | Varies by package; not checked | Listed per package on the installed system in `/usr/share/doc`            | Planned |
@@ -57,7 +57,9 @@ code they're used to build or check.
 | GNU Make                 | Build system        | GPL-3.0 or later; not checked on Nov 3      | [GNU Make](https://www.gnu.org/software/make/)                               | In use      |
 | STM32CubeMX              | Code generation     | ST SLA0048 (not read in full)               | [SLA0048](https://www.st.com/sla0048)                                        | In use (6.18.1) |
 | VS Code                  | Editor              | Microsoft product license; source code is MIT | [Product license](https://code.visualstudio.com/license)                   | In use |
-| pytest                   | Hardware tests      | MIT                                         | [LICENSE](https://github.com/pytest-dev/pytest/blob/main/LICENSE)            | Planned     |
+| pytest                   | Ground station tests; hardware tests | MIT                        | [LICENSE](https://github.com/pytest-dev/pytest/blob/main/LICENSE)            | In use for the ground station (dev dependency, 8 or later); hardware tests planned |
+| uv                       | Python environments | MIT or Apache-2.0, our choice; not checked  | [LICENSE-MIT](https://github.com/astral-sh/uv/blob/main/LICENSE-MIT)         | In use from Dec 3 (`ground_station/`) |
+| Hatchling                | Building the `ground_station/` package | MIT; not checked                 | [LICENSE.txt](https://github.com/pypa/hatch/blob/master/backend/LICENSE.txt) | In use from Dec 3 (build backend) |
 | Unity                    | Unit tests          | MIT (checked Dec 2, 2026, at v2.7.0)        | [LICENSE.txt](https://github.com/ThrowTheSwitch/Unity/blob/v2.7.0/LICENSE.txt) | In use: git submodule at `vendors/throwtheswitch/unity/` (v2.7.0) |
 | GoogleTest               | Unit tests          | BSD-3-Clause                                | [LICENSE](https://github.com/google/googletest/blob/main/LICENSE)            | Undecided   |
 | cppcheck                 | Static analysis     | GPL-3.0                                     | [COPYING](https://github.com/danmar/cppcheck/blob/main/COPYING)              | Undecided   |

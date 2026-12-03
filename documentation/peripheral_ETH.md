@@ -21,6 +21,10 @@ It uses UDP port 5005 on both ends, and the ground station's address is set in
   for each telecommand. Set outputs goes to `canOpenTask` through
   `app/src/io_state.c`.
 - It drops datagrams from any address but the ground station's.
+- The ground station sends a Keep-alive every second. After 3000 ms with no
+  valid telecommand (`LINK_GS_TIMEOUT_MS`), `linkTask` logs the ground
+  station as lost, and as found again at the next one. It does nothing else
+  yet.
 - It waits with `select()`, so lwIP's `LWIP_SO_RCVTIMEO` can stay off.
 - It waits until `MX_LWIP_Init()` in `defaultTask` has brought the interface
   up before opening its socket.

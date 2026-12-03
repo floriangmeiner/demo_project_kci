@@ -219,8 +219,10 @@ Interfaces shown:
 
 ## Ground station daemon
 
-One Python program on the Pi 5 (`asyncio` and `cryptography`) that holds the
-keys, prints the stream and takes commands. There is no GUI.
+One Python program on the Pi 5 that holds the keys, prints the stream and
+takes commands. There is no GUI. The Slice 2 version, in `ground_station/`,
+uses the standard library and threads; `cryptography` joins it in Slice 3. A
+`kepler-ground` command line talks to the running daemon over a local socket.
 
 Terminal stream:
 
@@ -521,9 +523,9 @@ Slice 5.
       the AEAD tag will detect corruption. Write host-side unit tests for
       encode/decode. Done Dec 2: CCSDS Space Packets, specified in
       [link_protocol.md](documentation/link_protocol.md), encoded and decoded
-      by `app/src/link_packet.c`, with 20 Unity tests run by `make test`. The
-      daemon's Python side is tested against the same vectors when it's
-      written.
+      by `app/src/link_packet.c`, with Unity tests run by `make test`. Since
+      Dec 3 the vectors are in `tests/vectors/link_protocol.json`, which the C
+      and Python tests both read.
 - [ ] Bring up UDP over lwIP from ST's example, with static IPs (STM32
       10.1.1.123, Pi 10.1.1.1) and a direct cable to the Pi 5. Leave the
       Ethernet buffers where the linker puts them for now; see [Memory
@@ -548,6 +550,13 @@ Slice 5.
   two tasks share state through `app/src/io_state.c`, whose requests merge,
   instead of queues. Still to do: the threads item's `defaultTask` tidy-up,
   a check that pressing the push button shows up, and the Python daemon.
+- Dec 3: Keep-alive TC added (`0x022`, every second, not acknowledged). The
+  STM32 logs the ground station as lost after 3000 ms without a valid TC. The
+  first daemon is in `ground_station/`, managed with uv: `kepler-ground
+  daemon` owns the link and logs changes, and `status`, `on`, `off` and `set`
+  ask it over a local socket. Tested against a fake STM32 on localhost; not
+  yet with the board. It logs changes rather than printing every Status as
+  the stream above shows; that's still to decide.
 
 ## Slice 3 (week of Dec 7): Secure Link and Link Attacks
 

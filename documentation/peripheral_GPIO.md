@@ -74,13 +74,14 @@ PI1 ── SB8 ── R59 (510 Ω) ── LD1 (green) ── GND
 | Blinking at 10 Hz | Running, Ethernet link down: the cable is out, or the other end is off |
 | Steady, on or off | `defaultTask` has stopped, for example in a fault handler, a FreeRTOS hook or `Error_Handler` |
 
-The 1 Hz blink has run since Nov 26. The 10 Hz blink was added on Dec 3 and
-uses `link_ethernet_up()` from `app/src/link.c`, which reads the link flag
-that lwIP's EthLink thread keeps from the PHY. It only exists in our build;
-CubeMX's own build always blinks at 1 Hz. "Link down" means the Ethernet link
-itself. A ground station that stops talking while the cable stays connected
-doesn't show, because the ground station doesn't yet send anything at regular
-intervals.
+The 1 Hz blink has run since Nov 26. The 10 Hz blink was added on Dec 3,
+confirmed on the board that day by unplugging the Ethernet cable, and uses
+`link_ethernet_up()` from `app/src/link.c`, which reads the link flag that
+lwIP's EthLink thread keeps from the PHY. It only exists in our build; CubeMX's
+own build always blinks at 1 Hz. "Link down" means the Ethernet link itself. A
+ground station that stops talking while the cable stays connected doesn't
+show on LD1: `linkTask` notices it from the missing Keep-alives and only logs
+it, as described in [peripheral_ETH.md](peripheral_ETH.md#udp-link).
 
 ## Why push-pull
 

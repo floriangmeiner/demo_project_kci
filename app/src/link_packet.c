@@ -108,26 +108,32 @@ bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
   tc->mask = 0;
   tc->value = 0;
 
-  /* 6: known APID */
-  if (tc->apid != PKT_APID_SET_OUTPUTS) {
+  /* 6: known APID, and 7: its length */
+  size_t want_len;
+  switch (tc->apid) {
+  case PKT_APID_SET_OUTPUTS: want_len = PKT_SET_OUTPUTS_LEN; break;
+  case PKT_APID_KEEPALIVE:   want_len = PKT_KEEPALIVE_LEN;   break;
+  default:
     tc->result = PKT_RESULT_UNKNOWN_APID;
     return true;
   }
-  /* 7: length for the APID */
-  if (len != PKT_SET_OUTPUTS_LEN) {
+  if (len != want_len) {
     tc->result = PKT_RESULT_BAD_LENGTH;
     return true;
   }
+
   /* 8: no reserved bits */
-  uint8_t mask = buf[PRIMARY_LEN];
-  uint8_t value = buf[PRIMARY_LEN + 1u];
-  if (((mask | value) & (uint8_t)~PKT_IO_ALL) != 0u) {
+  const uint8_t *d = &buf[PRIMARY_LEN];
+  if (tc->apid == PKT_APID_KEEPALIVE) {
+    tc->result = d[0] == 0u ? PKT_RESULT_ACCEPTED : PKT_RESULT_BAD_VALUE;
+    return true;
+  }
+  if (((d[0] | d[1]) & (uint8_t)~PKT_IO_ALL) != 0u) {
     tc->result = PKT_RESULT_BAD_VALUE;
     return true;
   }
-
-  tc->mask = mask;
-  tc->value = value;
+  tc->mask = d[0];
+  tc->value = d[1];
   tc->result = PKT_RESULT_ACCEPTED;
   return true;
 }

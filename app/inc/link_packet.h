@@ -20,11 +20,13 @@
 #define PKT_APID_STATUS       0x010u  /* TM */
 #define PKT_APID_SET_OUTPUTS  0x020u  /* TC */
 #define PKT_APID_CMD_ACK      0x021u  /* TM */
+#define PKT_APID_KEEPALIVE    0x022u  /* TC */
 
 /* Whole packet sizes, headers included */
 #define PKT_STATUS_LEN        16u
 #define PKT_SET_OUTPUTS_LEN   8u
 #define PKT_CMD_ACK_LEN       15u
+#define PKT_KEEPALIVE_LEN     7u
 #define PKT_MAX_LEN           16u
 
 /* Inputs and Outputs of Status, and Mask and Value of Set outputs: the CAN
@@ -65,6 +67,14 @@ typedef struct {
   uint8_t      value;   /* Set outputs */
 } pkt_tc_t;
 
+/* True if a TC that pkt_decode_tc() kept must be acknowledged: every TC but
+ * a valid Keep-alive, which is neither acknowledged nor counted. */
+static inline bool pkt_tc_needs_ack(const pkt_tc_t *tc)
+{
+  return !(tc->apid == PKT_APID_KEEPALIVE &&
+           tc->result == PKT_RESULT_ACCEPTED);
+}
+
 /* Each encoder writes one packet to buf and returns its length, or returns 0
  * and writes nothing if cap is too small. */
 size_t pkt_encode_status(uint8_t *buf, size_t cap, uint16_t seq,
@@ -76,9 +86,9 @@ size_t pkt_encode_cmd_ack(uint8_t *buf, size_t cap, uint16_t seq,
  * (checks 2 to 8; the caller does check 1, the sender's address).
  *
  * Returns false if the packet must be discarded without an acknowledgement.
- * Returns true if it must be acknowledged: tc->apid, tc->seq and tc->result
- * are then set, and the command is to be carried out only if tc->result is
- * PKT_RESULT_ACCEPTED. */
+ * Returns true if it passed those framing checks: tc->apid, tc->seq and
+ * tc->result are then set. Carry the command out only if tc->result is
+ * PKT_RESULT_ACCEPTED, and acknowledge it if pkt_tc_needs_ack() says so. */
 bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc);
 
 #endif /* LINK_PACKET_H */

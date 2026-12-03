@@ -1,0 +1,165 @@
+"""Link packets: the ground station's half of documentation/link_protocol.md.
+
+Encodes the telecommands (TC) the ground station sends, and decodes and checks
+the telemetry (TM) it receives. The Python twin of app/src/link_packet.c, with
+no I/O, so it can be tested on its own against tests/vectors/.
+"""
+from __future__ import annotations
+
+import enum
+import struct
+from dataclasses import dataclass
+
+# APIDs (application process IDs)
+APID_STATUS = 0x010       # TM
+APID_SET_OUTPUTS = 0x020  # TC
+APID_CMD_ACK = 0x021      # TM
+APID_KEEPALIVE = 0x022    # TC
+
+# Whole packet sizes, headers included
+STATUS_LEN = 16
+SET_OUTPUTS_LEN = 8
+CMD_ACK_LEN = 15
+KEEPALIVE_LEN = 7
+
+# Inputs, Outputs, Mask and Value: the CAN module's I/O 1 to 6, as bits 0x01
+# to 0x20
+IO_ALL = 0x3F
+IO_COUNT = 6
+
+PRIMARY_LEN = 6
+SECONDARY_LEN = 4
+TYPE_TM = 0
+TYPE_TC = 1
+SEQ_FLAGS_UNSEG = 3
+APID_MASK = 0x07FF
+SEQ_MASK = 0x3FFF
+
+
+def io_bit(n: int) -> int:
+    """The bit of input or output n, 1 to 6."""
+    if not 1 <= n <= IO_COUNT:
+        raise ValueError(f"I/O number {n} is not 1 to {IO_COUNT}")
+    return 1 << (n - 1)
+
+
+class Result(enum.IntEnum):
+    """Result field of Command acknowledgement."""
+    ACCEPTED = 0
+    UNKNOWN_APID = 1
+    BAD_LENGTH = 2
+    BAD_VALUE = 3
+
+
+@dataclass(frozen=True)
+class Status:
+    seq: int
+    uptime_ms: int
+    inputs: int
+    outputs: int
+    cmds_accepted: int
+    cmds_rejected: int
+
+
+@dataclass(frozen=True)
+class CmdAck:
+    seq: int
+    uptime_ms: int
+    tc_apid: int
+    tc_seq: int
+    result: Result
+
+
+class Discard(Exception):
+    """A received datagram failed a check and must be dropped.
+
+    check is the number of the failed check in the spec's "Receiving a
+    packet" section."""
+
+    def __init__(self, check: int, reason: str):
+        super().__init__(f"check {check}: {reason}")
+        self.check = check
+
+
+# --- Encoding TCs ------------------------------------------------------------
+
+def _tc(apid: int, seq: int, data: bytes) -> bytes:
+    header = struct.pack(
+        ">HHH",
+        (TYPE_TC << 12) | (apid & APID_MASK),
+        (SEQ_FLAGS_UNSEG << 14) | (seq & SEQ_MASK),
+        len(data) - 1,
+    )
+    return header + data
+
+
+def encode_set_outputs(seq: int, mask: int, value: int) -> bytes:
+    """Set outputs. Only the low 14 bits of seq are used."""
+    if (mask | value) & ~IO_ALL:
+        raise ValueError(f"mask 0x{mask:02x} or value 0x{value:02x} has "
+                         "bits outside the six outputs")
+    return _tc(APID_SET_OUTPUTS, seq, bytes((mask, value)))
+
+
+def encode_keepalive(seq: int) -> bytes:
+    """Keep-alive. Only the low 14 bits of seq are used."""
+    return _tc(APID_KEEPALIVE, seq, b"\x00")
+
+
+# --- Decoding TM -------------------------------------------------------------
+
+_TM_LEN = {APID_STATUS: STATUS_LEN, APID_CMD_ACK: CMD_ACK_LEN}
+
+
+def decode_tm(data: bytes) -> Status | CmdAck:
+    """Checks a datagram received by the ground station, in the spec's order
+    (checks 2 to 8; the caller does check 1, the sender's address).
+
+    Returns the packet, or raises Discard."""
+    if len(data) < PRIMARY_LEN + 1:
+        raise Discard(2, f"{len(data)} bytes is too short")
+    ident, seq_ctl, data_len = struct.unpack_from(">HHH", data)
+    if ident >> 13 != 0 or seq_ctl >> 14 != SEQ_FLAGS_UNSEG:
+        raise Discard(3, "not version 0, or segmented")
+    if len(data) != PRIMARY_LEN + data_len + 1:
+        raise Discard(4, f"{len(data)} bytes, but Data length says "
+                         f"{PRIMARY_LEN + data_len + 1}")
+    if (ident >> 12) & 1 != TYPE_TM or (ident >> 11) & 1 != 1:
+        raise Discard(5, "not TM with a secondary header")
+
+    apid = ident & APID_MASK
+    seq = seq_ctl & SEQ_MASK
+    if apid not in _TM_LEN:
+        raise Discard(6, f"unknown TM APID 0x{apid:03x}")
+    if len(data) != _TM_LEN[apid]:
+        raise Discard(7, f"{len(data)} bytes is wrong for APID 0x{apid:03x}")
+
+    (uptime_ms,) = struct.unpack_from(">I", data, PRIMARY_LEN)
+    user = data[PRIMARY_LEN + SECONDARY_LEN:]
+
+    if apid == APID_STATUS:
+        inputs, outputs, accepted, rejected = struct.unpack(">BBHH", user)
+        if (inputs | outputs) & ~IO_ALL:
+            raise Discard(8, "reserved bit set in Inputs or Outputs")
+        return Status(seq, uptime_ms, inputs, outputs, accepted, rejected)
+
+    tc_apid, tc_seq, result = struct.unpack(">HHB", user)
+    if tc_apid & ~APID_MASK or tc_seq & ~SEQ_MASK:
+        raise Discard(8, "reserved bit set in TC APID or TC sequence count")
+    try:
+        result = Result(result)
+    except ValueError:
+        raise Discard(8, f"unknown Result {result}") from None
+    return CmdAck(seq, uptime_ms, tc_apid, tc_seq, result)
+
+
+class SeqCounter:
+    """One 14-bit sequence count for one APID."""
+
+    def __init__(self) -> None:
+        self._next = 0
+
+    def take(self) -> int:
+        seq = self._next
+        self._next = (self._next + 1) & SEQ_MASK
+        return seq

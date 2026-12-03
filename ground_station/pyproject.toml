@@ -1,0 +1,22 @@
+[project]
+name = "kepler-ground"
+version = "0.1.0"
+description = "Ground station for the STM32 telemetry link"
+readme = "README.md"
+# Raspberry Pi OS Bookworm ships Python 3.11
+requires-python = ">=3.11"
+# Standard library only, so the Pi needs nothing but Python to run it
+dependencies = []
+
+[project.scripts]
+kepler-ground = "kepler_ground.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

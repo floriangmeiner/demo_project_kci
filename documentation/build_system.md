@@ -87,10 +87,13 @@ vendors/segger/rtt/         SEGGER RTT, a git submodule
 vendors/segger/systemview/  SEGGER SystemView, a git submodule
 vendors/throwtheswitch/unity/  Unity, a git submodule, for the unit tests
 tests/unit/                 host unit tests and their Makefile
+tests/vectors/              link test vectors, shared by the C and Python tests
+ground_station/             the ground station, in Python; see its README
 tools/debug/                flash script and Ozone project
 build/app/                  output, ignored by git
   gen/fw_version.h          generated: the git describe version
 build/test/                 unit test programs, ignored by git
+  gen/                      generated: the test vectors as a C header
 ```
 
 ## How it works with CubeMX's Makefile
@@ -225,11 +228,31 @@ checked in seconds without the board.
   test at the first out-of-bounds access or undefined behaviour, even when the
   result happens to look right. Warnings are errors.
 - **Exit status.** `make test` fails if any test fails, so CI can run it.
+- **Python too.** After the C tests, `make test` runs the ground station's
+  tests with `uv run pytest` in `ground_station/`. See
+  [ground_station/README.md](../ground_station/README.md).
 
 The first module is `link_packet.c`, tested against the vectors in
-[link_protocol.md](link_protocol.md#test-vectors). On Dec 3 all 20 tests
-passed. Each of five deliberate bugs in a copy of the code, such as an
-off-by-one length or a removed check, made at least one test fail.
+[link_protocol.md](link_protocol.md#test-vectors). Each of five deliberate
+bugs in a copy of the code, such as an off-by-one length or a removed check,
+made at least one test fail.
+
+### Shared test vectors
+
+Both ends of the link are tested against the same bytes, kept in
+`tests/vectors/link_protocol.json`:
+
+- `tests/unit/Makefile` runs `tests/vectors/gen_c_vectors.py`, standard
+  library only, to turn the JSON into `build/test/gen/link_protocol_vectors.h`
+  for the C tests. It reruns when the JSON or the script changes.
+- `ground_station/tests/test_packets.py` reads the JSON directly.
+
+The spec stays the authority: a change to a vector is made in
+[link_protocol.md](link_protocol.md#test-vectors) first, then in the JSON.
+
+On Dec 3, with the Keep-alive added, the 16 C tests and 40 Python tests
+passed. Seven deliberate bugs in the C Keep-alive code and ten in the Python
+code each made a test fail; the four that first didn't led to new tests.
 
 ## Compiler and linker settings
 
@@ -340,6 +363,9 @@ Generate Code in CubeMX rewrites the `Makefile` and every generated source file.
 | SEGGER SystemView source | V4.10 | SEGGER on GitHub | Tracing and logging; submodule at `vendors/segger/systemview/` |
 | `gcc` (host) | 13.3.0 | Ubuntu apt | Building the unit tests |
 | Unity | v2.7.0 | ThrowTheSwitch on GitHub | Unit test framework; submodule at `vendors/throwtheswitch/unity/` |
+| Python | 3.11 or later | Ubuntu apt; Raspberry Pi OS | The ground station, and generating the C test vectors |
+| uv | 0.13.12 | Astral; installed in `~/.local/bin` | The ground station's environment: `ground_station/.venv`, pinned by `ground_station/uv.lock` |
+| pytest | 9.2.0 | PyPI, through uv (pinned in `uv.lock`) | The ground station's tests |
 
 `tools/embedded_dev_tooling/toolchain.sh` installs and checks these versions,
 and `configs/stm32.conf` lists them. See its

@@ -41,6 +41,11 @@ static uint16_t seq_ack;
 static uint16_t cmds_accepted;
 static uint16_t cmds_rejected;
 
+/* When the last valid TC arrived, and whether the ground station counts as
+ * there. Starts lost, so the first Keep-alive logs that it was found. */
+static uint32_t last_valid_tc_ms;
+static bool gs_present;
+
 /* MX_LWIP_Init runs in defaultTask. Sockets can't be used before it has
  * started the tcpip thread, and it brings the interface up as its last
  * step. */
@@ -121,7 +126,19 @@ static void handle_datagram(size_t len)
   }
 
   if (tc.result == PKT_RESULT_ACCEPTED) {
-    /* Set outputs is the only TC so far */
+    last_valid_tc_ms = osKernelGetTickCount();
+    if (!gs_present) {
+      gs_present = true;
+      LOG("Link: ground station found");
+    }
+  }
+
+  if (!pkt_tc_needs_ack(&tc)) {
+    return;   /* a valid Keep-alive: nothing else to do */
+  }
+
+  if (tc.result == PKT_RESULT_ACCEPTED) {
+    /* Set outputs is the only other TC */
     io_request_outputs(tc.mask, tc.value);
     cmds_accepted++;
     LOG("Link: set outputs mask 0x%02x value 0x%02x, seq %u", tc.mask,
@@ -201,6 +218,12 @@ void link_run(void)
       last_changes = io.input_changes;
       send_status(&io);
       next_status = now + LINK_STATUS_MS;
+    }
+
+    if (gs_present && now - last_valid_tc_ms >= LINK_GS_TIMEOUT_MS) {
+      gs_present = false;
+      LOG_WARN("Link: ground station lost, no valid TC for %u ms",
+               (unsigned)LINK_GS_TIMEOUT_MS);
     }
   }
 }

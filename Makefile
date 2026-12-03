@@ -3,7 +3,8 @@
 #   make          build the application into build/app/
 #   make flash    build, then flash it through the J-Link
 #   make size     show the application's section sizes
-#   make test     build and run the host unit tests into build/test/
+#   make test     run the C unit tests (into build/test/) and the ground
+#                 station's Python tests (needs uv)
 #   make clean    delete build/
 #
 # The CubeMX-generated Makefile in kepler_demo_stm32f746g-disco/ is only read
@@ -30,9 +31,14 @@ flash: app
 size: app
 	arm-none-eabi-size $(APP_ELF)
 
-# Host unit tests, with the PC's gcc; see tests/unit/Makefile
+# Host unit tests: C with the PC's gcc (see tests/unit/Makefile), then the
+# ground station's Python tests, in the environment uv keeps in
+# ground_station/.venv
 test:
 	$(MAKE) -C tests/unit
+	@command -v uv >/dev/null || \
+	  { echo "uv not found: install it, see ground_station/README.md"; exit 1; }
+	cd ground_station && uv run pytest -q
 
 clean:
 	rm -rf build

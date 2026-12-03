@@ -3,3 +3,11 @@ references/ebooks/*.pdf
 
 # Output of our makefiles
 /build/
+
+# Multi-media
+/media/music/**
+/media/video/**
+# Python: uv's environment for the ground station, and caches
+/ground_station/.venv/
+__pycache__/
+.pytest_cache/

@@ -6,6 +6,8 @@
  *   - Status every LINK_STATUS_MS, and at once when a module input changes.
  *   - Set outputs from the ground station is passed to canOpenTask, and
  *     every TC is acknowledged as the spec says.
+ *   - The ground station sends a Keep-alive every second. With no valid TC
+ *     for LINK_GS_TIMEOUT_MS it counts as lost; for now that is only logged.
  * Datagrams from any address but the ground station's are dropped.
  *
  * The ground station is the laptop on the home network for now. Change
@@ -25,6 +27,10 @@
 /* The same port on both ends */
 #define LINK_UDP_PORT   5005u
 #define LINK_STATUS_MS  500u
+
+/* Ground station lost after this long with no valid TC: three missed
+ * Keep-alives */
+#define LINK_GS_TIMEOUT_MS  3000u
 
 #include <stdbool.h>
 

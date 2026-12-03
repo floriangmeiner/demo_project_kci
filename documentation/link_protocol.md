@@ -129,7 +129,8 @@ CCSDS time code (CUC or CDS), because the STM32 has no clock set to real time.
 | ---- | ---- | ---- | --------- | ----------- | ---- |
 | `0x010` | Status | TM | STM32 to ground | 16 bytes | Every 500 ms, and when an input changes |
 | `0x020` | Set outputs | TC | Ground to STM32 | 8 bytes | On request |
-| `0x021` | Command acknowledgement | TM | STM32 to ground | 15 bytes | After each TC |
+| `0x021` | Command acknowledgement | TM | STM32 to ground | 15 bytes | After each TC, except a valid Keep-alive |
+| `0x022` | Keep-alive | TC | Ground to STM32 | 7 bytes | Every 1 s |
 
 APID `0x7FF` is reserved by CCSDS for idle packets and MUST NOT be used. The
 other values are free for later slices, such as CANopen data in Slice 5.
@@ -154,8 +155,8 @@ that. User data, after the secondary header:
 | ----- | ---- | ----- |
 | Inputs | 8 | The CAN module's digital inputs 1 to 6, in bits 7 to 2 (`0x01` to `0x20`), 1 = on. Bits 1 and 0 (`0xC0`) are 0. |
 | Outputs | 8 | The CAN module's digital outputs 1 to 6, in bits 7 to 2 (`0x01` to `0x20`), 1 = on. Bits 1 and 0 (`0xC0`) are 0. |
-| Commands accepted | 16 | TCs accepted since boot; wraps at 65535 |
-| Commands rejected | 16 | TCs rejected since boot; wraps at 65535 |
+| Commands accepted | 16 | TCs accepted since boot, not counting valid Keep-alives; wraps at 65535 |
+| Commands rejected | 16 | TCs rejected since boot, including invalid Keep-alives; wraps at 65535 |
 
 Data length is 9. Inputs is the byte the module last sent in its TxPDO1, and
 Outputs the byte the STM32 last sent it in RxPDO1, both unchanged. Outputs is
@@ -186,7 +187,8 @@ the defined outputs MUST be 0 in both fields.
 
 The STM32 sends one for each TC it receives from the ground station's address
 that passes the checks in [Receiving a packet](#receiving-a-packet) up to and
-including the packet type. User data, after the secondary header:
+including the packet type, except a valid Keep-alive. User data, after the
+secondary header:
 
 ```text
  0                   1                   2                   3
@@ -213,6 +215,32 @@ including the packet type. User data, after the secondary header:
 
 Data length is 8.
 
+### 0x022 Keep-alive
+
+Tells the STM32 that the ground station is there. The ground station sends one
+every 1000 ms, whether or not it sends anything else. User data:
+
+```text
+ 0 1 2 3 4 5 6 7
++---------------+
+|   Reserved    |
++---------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Reserved | 8 | MUST be 0 |
+
+Data length is 0, because a packet data field can't be empty.
+
+- A valid Keep-alive is neither acknowledged nor counted in Status, so it
+  doesn't flood the link or the command counters. An invalid one is rejected
+  and acknowledged like any other TC.
+- The STM32 considers the ground station lost when it has received no valid
+  TC of any kind for 3000 ms, and found again at the next valid TC. In this
+  version it only logs the change. What it should do then, such as turning
+  the outputs off, is still to decide; see [TODO.md](../TODO.md).
+
 ## Receiving a packet
 
 A receiver MUST check, in this order, and discard the packet without an
@@ -225,21 +253,26 @@ acknowledgement at the first check that fails:
 5. T is the type expected in this direction: TC at the STM32, TM at the
    ground station. S matches T as defined above.
 
-After that, the STM32 acknowledges every TC, with a Result of `1`, `2` or `3`
-if a later check fails:
+After that, the STM32 acknowledges every TC except a valid Keep-alive, with a
+Result of `1`, `2` or `3` if a later check fails:
 
 6. The APID is known for this direction.
 7. Data length matches the APID.
 8. Reserved bits are 0 and values are in range.
 
-The ground station SHOULD log and count TM it discards, and MUST NOT
-acknowledge TM.
+The ground station applies checks 6 to 8 as well, and discards TM that fails
+them. It SHOULD log and count the TM it discards, and MUST NOT acknowledge
+TM.
 
 ## Test vectors
 
 Bytes in hex, first byte first. Encoders MUST produce exactly these bytes,
-and decoders MUST decode them to these values. The host unit tests in C and
-Python both use them.
+and decoders MUST decode them to these values.
+
+The same vectors are in
+[tests/vectors/link_protocol.json](../tests/vectors/link_protocol.json), which
+the C and Python unit tests both read. This section is the authority: if the
+two ever differ, fix the JSON file.
 
 **Status:** APID `0x010`, sequence count 5, uptime 123456 ms, input 1 on,
 output 2 on, 3 commands accepted, 1 rejected.
@@ -262,6 +295,12 @@ ms, for the Set outputs above, Result 0.
 08 21 c0 02 00 08 00 01 e2 a4 00 20 00 07 00
 ```
 
+**Keep-alive:** APID `0x022`, sequence count 4.
+
+```text
+10 22 c0 04 00 00 00
+```
+
 **Packets that MUST be discarded**, each failing the check given:
 
 | Bytes | Fails |
@@ -280,6 +319,18 @@ ms, for the Set outputs above, Result 0.
 | `10 30 c0 08 00 01 03 01` | 1: unknown APID `0x030` |
 | `10 20 c0 09 00 02 03 01 00` | 2: Data length 2 for Set outputs |
 | `10 20 c0 0a 00 01 40 40` | 3: reserved bit set in Mask and Value |
+| `10 22 c0 05 00 00 01` | 3: Keep-alive's reserved byte isn't 0 |
+| `10 22 c0 06 00 01 00 00` | 2: Data length 1 for Keep-alive |
+
+**Packets the ground station MUST discard:**
+
+| Bytes | Fails |
+| ----- | ----- |
+| `10 20 c0 07 00 01 03 01` | 5: TC sent to the ground station |
+| `08 10 c0 05 00 09 00 01 e2 40 01 02 00 03` | 4: two bytes short of Data length |
+| `08 11 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01` | 6: unknown APID `0x011` |
+| `08 10 c0 05 00 07 00 01 e2 40 01 02 00 03` | 7: Data length 7 for Status |
+| `08 10 c0 05 00 09 00 01 e2 40 41 02 00 03 00 01` | 8: reserved bit `0x40` set in Inputs |
 
 ## Security (Slice 3)
 
