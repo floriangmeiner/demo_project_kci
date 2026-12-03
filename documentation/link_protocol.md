@@ -1,0 +1,301 @@
+# Link Protocol
+
+The packet format between the STM32 ("spacecraft") and the ground station,
+carried over UDP. Each packet is a CCSDS Space Packet with a small payload of
+our own.
+
+## Why CCSDS
+
+CCSDS, the Consultative Committee for Space Data Systems, writes the data and
+communication standards that space agencies and satellite operators share.
+Its Space Packet is the usual container for spacecraft telemetry (TM), the
+data a spacecraft sends down, and telecommands (TC), the commands the ground
+sends up. Ground tools such as Yamcs, OpenC3 COSMOS and XTCE-based systems
+decode it. On a real spacecraft the packets travel inside CCSDS link-layer
+frames over radio. Here, UDP over Ethernet takes that role, and the packet
+layer, the part flight software builds and parses, stays the same. The header
+costs 6 bytes and has no options, so following the standard adds almost
+nothing.
+
+## Status
+
+Draft, Dec 2, 2026, for Slice 2 (unencrypted). Slice 3 adds encryption and
+authentication; see [Security (Slice 3)](#security-slice-3). Nothing in this
+file is implemented yet. The firmware still sends the bring-up heartbeat
+described in [peripheral_ETH.md](peripheral_ETH.md#udp-link).
+
+## Conventions
+
+The key words "MUST", "MUST NOT", "SHOULD" and "MAY" are to be read as
+described in BCP 14 (RFC 2119 and RFC 8174) when, and only when, they appear
+in all capitals.
+
+- **Byte order:** every multi-byte field is big-endian (network byte order),
+  as in CCSDS.
+- **Bit numbering:** the diagrams number bits from 0, the most significant bit
+  of the first byte, as CCSDS and IETF diagrams do. In C, bit 0 of a diagram
+  is `0x80` of the first byte.
+- **Fixed layout:** fields have fixed sizes and offsets, with no padding and
+  no variable-length encoding.
+- **Terms:** *TM* (telemetry) flows from the STM32 to the ground station. *TC*
+  (telecommand) flows from the ground station to the STM32. *Sender* and
+  *receiver* refer to a single packet.
+
+## Transport
+
+- One UDP datagram carries exactly one Space Packet. Packets MUST NOT be split
+  across datagrams or combined in one.
+- Both ends use UDP port 5005.
+- The STM32 is `10.1.1.123`. The ground station's address is fixed at build
+  time in `app/inc/link.h`. The STM32 MUST discard datagrams from any other
+  address.
+- The largest packet in this version is 16 bytes, so packets never fragment.
+
+## Packet structure
+
+```text
++----------------------+--------------------------+-------------------+
+| Primary header       | Secondary header         | User data         |
+| 6 bytes, always      | 4 bytes, TM only         | depends on APID   |
++----------------------+--------------------------+-------------------+
+                       |<---------- Packet data field ------------->|
+```
+
+### Primary header
+
+This is the CCSDS Space Packet primary header, unchanged from CCSDS 133.0-B-2
+section 4.1.3.
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-----+-+-+---------------------+---+---------------------------+
+| Ver |T|S|        APID         |SF |     Sequence count        |
++-----+-+-+---------------------+---+---------------------------+
+|          Data length          |
++-------------------------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Ver: packet version number | 3 | MUST be `000` |
+| T: packet type | 1 | `0` for TM, `1` for TC |
+| S: secondary header flag | 1 | `1` for TM, `0` for TC |
+| APID: application process ID | 11 | Identifies the packet type; see [APIDs](#apids) |
+| SF: sequence flags | 2 | MUST be `11` (unsegmented) |
+| Sequence count | 14 | See [Sequence counts](#sequence-counts) |
+| Data length | 16 | Bytes in the packet data field, minus 1 |
+
+The Data length field counts everything after the primary header, minus one,
+as CCSDS defines it. A packet of N bytes has Data length N - 7.
+
+### Secondary header
+
+Every TM packet has a 4-byte secondary header. TC packets have none.
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++---------------------------------------------------------------+
+|                          Uptime (ms)                          |
++---------------------------------------------------------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Uptime | 32 | Milliseconds since the STM32 booted, when the packet was built. Wraps after about 49.7 days. |
+
+CCSDS leaves the secondary header's content to each mission. This is not a
+CCSDS time code (CUC or CDS), because the STM32 has no clock set to real time.
+
+### Sequence counts
+
+- Each sender keeps one 14-bit count per APID, starting at 0 when it starts
+  and incrementing by 1 for each packet it sends with that APID. After 16383
+  it wraps to 0.
+- In Slice 2, the receiver uses the count only to detect lost packets and to
+  match acknowledgements to commands. It MUST NOT reject a packet because of
+  its count.
+- The count is not a nonce and gives no replay protection: it repeats every
+  16384 packets, about 2.3 hours of status packets. Slice 3 adds its own
+  64-bit counter for that.
+
+## APIDs
+
+| APID | Name | Type | Direction | Packet size | When |
+| ---- | ---- | ---- | --------- | ----------- | ---- |
+| `0x010` | Status | TM | STM32 to ground | 16 bytes | Every 500 ms |
+| `0x020` | Set outputs | TC | Ground to STM32 | 8 bytes | On request |
+| `0x021` | Command acknowledgement | TM | STM32 to ground | 15 bytes | After each TC |
+
+APID `0x7FF` is reserved by CCSDS for idle packets and MUST NOT be used. The
+other values are free for later slices, such as CANopen data in Slice 5.
+
+### 0x010 Status
+
+The STM32 sends one every 500 ms. User data, after the secondary header:
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++---------------+---------------+-------------------------------+
+|    Inputs     |    Outputs    |      Commands accepted        |
++---------------+---------------+-------------------------------+
+|      Commands rejected        |
++-------------------------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Inputs | 8 | Bit 7 (`0x01`): blue button `B1`, 1 = pressed. Other bits 0. |
+| Outputs | 8 | Bit 7 (`0x01`): green LED. Bit 6 (`0x02`): red LED. 1 = on. Other bits 0. |
+| Commands accepted | 16 | TCs accepted since boot; wraps at 65535 |
+| Commands rejected | 16 | TCs rejected since boot; wraps at 65535 |
+
+Data length is 9.
+
+### 0x020 Set outputs
+
+Sets some or all of the outputs. User data:
+
+```text
+ 0                   1
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
++---------------+---------------+
+|     Mask      |     Value     |
++---------------+---------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Mask | 8 | The outputs to change, with the same bits as Outputs in Status |
+| Value | 8 | The new state of each output selected by Mask |
+
+Data length is 1. Outputs not selected by Mask keep their state. Bits outside
+the defined outputs MUST be 0 in both fields.
+
+### 0x021 Command acknowledgement
+
+The STM32 sends one for each TC it receives from the ground station's address
+that passes the checks in [Receiving a packet](#receiving-a-packet) up to and
+including the packet type. User data, after the secondary header:
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-------------------------------+-------------------------------+
+|          TC APID              |       TC sequence count       |
++---------------+---------------+-------------------------------+
+|    Result     |
++---------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| TC APID | 16 | The APID of the TC, in the low 11 bits; the top 5 bits are 0 |
+| TC sequence count | 16 | The TC's sequence count, in the low 14 bits; the top 2 bits are 0 |
+| Result | 8 | See below |
+
+| Result | Meaning |
+| ------ | ------- |
+| `0` | Accepted and carried out |
+| `1` | Unknown APID |
+| `2` | Wrong Data length for the APID |
+| `3` | Invalid value, such as a reserved bit set |
+
+Data length is 8.
+
+## Receiving a packet
+
+A receiver MUST check, in this order, and discard the packet without an
+acknowledgement at the first check that fails:
+
+1. The datagram came from the expected address (STM32 only).
+2. The datagram is at least 7 bytes: a primary header and one data byte.
+3. Ver is `000` and SF is `11`.
+4. The datagram's length equals 6 + Data length + 1.
+5. T is the type expected in this direction: TC at the STM32, TM at the
+   ground station. S matches T as defined above.
+
+After that, the STM32 acknowledges every TC, with a Result of `1`, `2` or `3`
+if a later check fails:
+
+6. The APID is known for this direction.
+7. Data length matches the APID.
+8. Reserved bits are 0 and values are in range.
+
+The ground station SHOULD log and count TM it discards, and MUST NOT
+acknowledge TM.
+
+## Test vectors
+
+Bytes in hex, first byte first. Encoders MUST produce exactly these bytes,
+and decoders MUST decode them to these values. The host unit tests in C and
+Python both use them.
+
+**Status:** APID `0x010`, sequence count 5, uptime 123456 ms, button pressed,
+red LED on, green LED off, 3 commands accepted, 1 rejected.
+
+```text
+08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01
+```
+
+**Set outputs:** APID `0x020`, sequence count 7, Mask `0x03`, Value `0x01`
+(green on, red off).
+
+```text
+10 20 c0 07 00 01 03 01
+```
+
+**Command acknowledgement:** APID `0x021`, sequence count 2, uptime 123556
+ms, for the Set outputs above, Result 0.
+
+```text
+08 21 c0 02 00 08 00 01 e2 a4 00 20 00 07 00
+```
+
+**Packets that MUST be discarded**, each failing the check given:
+
+| Bytes | Fails |
+| ----- | ----- |
+| `10 20 c0 07 00 01` | 2: too short |
+| `30 20 c0 07 00 01 03 01` | 3: Ver is `001` |
+| `10 20 00 07 00 01 03 01` | 3: SF is `00` |
+| `10 20 c0 07 00 02 03 01` | 4: length doesn't match Data length |
+| `08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01` at the STM32 | 5: TM sent to the STM32 |
+
+**TCs the STM32 MUST reject with an acknowledgement:**
+
+| Bytes | Result |
+| ----- | ------ |
+| `10 30 c0 08 00 01 03 01` | 1: unknown APID `0x030` |
+| `10 20 c0 09 00 02 03 01 00` | 2: Data length 2 for Set outputs |
+| `10 20 c0 0a 00 01 04 04` | 3: reserved bit set in Mask and Value |
+
+## Security (Slice 3)
+
+Not part of this version; recorded here so the format leaves room for it.
+
+- The plan is to follow CCSDS SDLS (Space Data Link Security, CCSDS 355.0-B)
+  in spirit: the primary header stays readable and is authenticated as
+  associated data, and a security header and trailer wrap the packet data
+  field.
+- The security header carries a 64-bit sequence number that never repeats.
+  The ChaCha20-Poly1305 nonce comes from it, and the receiver uses it to
+  reject replays. The 14-bit sequence count can't do this; see [Sequence
+  counts](#sequence-counts).
+- The 16-byte Poly1305 tag goes in the trailer, so this version's largest
+  packet grows to about 40 bytes, still far below fragmentation.
+
+## Open questions
+
+- Whether Wireshark's CCSDS dissector can decode these packets with "Decode
+  As" on UDP port 5005. Not tried yet.
+- Whether the Status period of 500 ms stays fixed or becomes a TC.
+
+## References
+
+- CCSDS 133.0-B-2, Space Packet Protocol (Blue Book).
+- CCSDS 355.0-B, Space Data Link Security Protocol (Blue Book).
+- RFC 2119 and RFC 8174 (BCP 14), requirement key words.
+- RFC 791, for the style of the bit diagrams.

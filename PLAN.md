@@ -510,7 +510,8 @@ outputs, so this slice doesn't depend on CAN.
       [peripheral_ETH.md](documentation/peripheral_ETH.md#caches).
 - [ ] Define a binary telemetry packet format, with no CRC on the link, because
       the AEAD tag will detect corruption. Write host-side unit tests for
-      encode/decode.
+      encode/decode. Draft spec (Dec 2): CCSDS Space Packets, in
+      [link_protocol.md](documentation/link_protocol.md).
 - [ ] Bring up UDP over lwIP from ST's example, with static IPs (STM32
       10.1.1.123, Pi 10.1.1.1) and a direct cable to the Pi 5. Leave the
       Ethernet buffers where the linker puts them for now; see [Memory
