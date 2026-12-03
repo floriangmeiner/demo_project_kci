@@ -19,9 +19,11 @@ tested.
 The `.ioc` only records settings changed from their defaults, so `MX_GPIO_Init`
 is the fuller record of these values.
 
-`PI2` and `PI3` drive the version LEDs described in
-[system_boot.md](system_boot.md#showing-which-version-is-running). Their LEDs
-and series resistors still need wiring.
+`PI2` and `PI3` drive the boot state LEDs described in [Boot state
+LEDs](system_boot.md#boot-state-leds), and nothing else. Their LEDs and series
+resistors still need wiring. The blue button B1 is reserved for the
+bootloader: held at reset, it keeps the bootloader running for a demo. The
+link's inputs and outputs are on the CAN module instead.
 
 ## User button wiring
 

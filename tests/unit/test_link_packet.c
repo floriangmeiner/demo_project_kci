@@ -28,8 +28,8 @@ static const uint8_t CMD_ACK_VEC[] = {
 
 static const pkt_status_t STATUS_VALUES = {
   .uptime_ms = 123456,
-  .inputs = PKT_IN_BUTTON,
-  .outputs = PKT_OUT_RED,
+  .inputs = PKT_IO(1),
+  .outputs = PKT_IO(2),
   .cmds_accepted = 3,
   .cmds_rejected = 1,
 };
@@ -204,10 +204,21 @@ static void test_wrong_length_for_apid_is_rejected(void)
 
 static void test_reserved_bits_are_rejected(void)
 {
-  static const uint8_t v[] = { 0x10, 0x20, 0xc0, 0x0a, 0x00, 0x01, 0x04,
-                               0x04 };
+  static const uint8_t v[] = { 0x10, 0x20, 0xc0, 0x0a, 0x00, 0x01, 0x40,
+                               0x40 };
   assert_rejected(v, sizeof(v), PKT_APID_SET_OUTPUTS, 10,
                   PKT_RESULT_BAD_VALUE);
+}
+
+static void test_all_six_outputs_are_accepted(void)
+{
+  static const uint8_t v[] = { 0x10, 0x20, 0xc0, 0x0c, 0x00, 0x01, 0x3f,
+                               0x2a };
+  pkt_tc_t tc;
+  TEST_ASSERT_TRUE(pkt_decode_tc(v, sizeof(v), &tc));
+  TEST_ASSERT_EQUAL_INT(PKT_RESULT_ACCEPTED, tc.result);
+  TEST_ASSERT_EQUAL_HEX8(0x3f, tc.mask);
+  TEST_ASSERT_EQUAL_HEX8(0x2a, tc.value);
 }
 
 static void test_reserved_bit_in_value_alone_is_rejected(void)
@@ -229,6 +240,7 @@ int main(void)
   RUN_TEST(test_encoders_write_only_their_length);
 
   RUN_TEST(test_set_outputs_vector_is_accepted);
+  RUN_TEST(test_all_six_outputs_are_accepted);
 
   RUN_TEST(test_empty_datagram_is_discarded);
   RUN_TEST(test_short_datagram_is_discarded);

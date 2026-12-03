@@ -227,7 +227,7 @@ checked in seconds without the board.
 - **Exit status.** `make test` fails if any test fails, so CI can run it.
 
 The first module is `link_packet.c`, tested against the vectors in
-[link_protocol.md](link_protocol.md#test-vectors). On Dec 2 all 19 tests
+[link_protocol.md](link_protocol.md#test-vectors). On Dec 3 all 20 tests
 passed. Each of five deliberate bugs in a copy of the code, such as an
 off-by-one length or a removed check, made at least one test fail.
 

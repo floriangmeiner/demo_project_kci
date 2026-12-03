@@ -79,10 +79,10 @@ every pin net by net.
 | CAN1 TX             | PA12    | B15      | CN13 pin 3 (D+)  | Through R125 and U18               |
 | ATECC608 SCL (I2C1) | PB8     | A7       | CN7 pin 10 (D15) | 2.7 kohm on-board pull-up (R54)    |
 | ATECC608 SDA (I2C1) | PB9     | B4       | CN7 pin 9 (D14)  | 2.7 kohm on-board pull-up (R46)    |
-| Red LED             | PI3     | C13      | CN4 pin 8 (D7)   | Series resistor                    |
-| Green LED           | PI2     | C14      | CN7 pin 1 (D8)   | Series resistor                    |
+| Red LED             | PI3     | C13      | CN4 pin 8 (D7)   | Series resistor; boot state only   |
+| Green LED           | PI2     | C14      | CN7 pin 1 (D8)   | Series resistor; boot state only   |
 | LD1, on-board green | PI1     | D14      | CN7 pin 6 (D13)  | Active high; for the first blink test |
-| User button B1 (blue) | PI11  | F3       | None (on-board)  | Active high, with an on-board pull-down |
+| User button B1 (blue) | PI11  | F3       | None (on-board)  | Active high, with an on-board pull-down; held at reset, keeps the bootloader running |
 | UART TX (USART1)    | PA9     | E15      | None (ST-LINK)   | Virtual COM port                   |
 | UART RX (USART1)    | PB7     | B5       | None (ST-LINK)   | Virtual COM port                   |
 | 25 MHz clock (HSE)  | PH0     | G1       | None (on-board)  | From X2, in bypass mode            |
@@ -489,22 +489,31 @@ Rules:
 
 **Estimate:** 3 working days. **Status:** In progress (started Dec 2)
 
-**Done when:** a button press shows on the Pi, and the `set` command drives an
-LED. Record a clip.
+**Done when:** a CAN module input shows on the Pi, and the `set` command drives
+a module output. Record a clip.
 
-The blue button (`PI11`) is the input and the red and green LEDs are the
-outputs, so this slice doesn't depend on CAN.
+The inputs and outputs are the Beckhoff module's six digital inputs and six
+digital outputs, reached over CANopen. The red and green LEDs only show the
+boot state (from Slice 4), and the blue button is kept for the bootloader. This
+was decided on Dec 3, and moved the module's inputs and outputs here from
+Slice 5.
 
 - [ ] Write the application threads, connected by queues. CubeMX generates their
       creation code:
   - `defaultTask`: starts lwIP and the other threads, then exits or idles.
-  - `canOpenTask`: reads the inputs and applies output commands. It reads the
-    button and drives the LEDs until Slice 5 adds CANopen.
+  - `canOpenTask`: reads the module's inputs and applies output commands,
+    over CANopen.
   - `linkTask`: telemetry / command framing, and owns the UDP socket and (from
     Slice 3) the session keys.
 
   See [middleware_RTOS.md](documentation/middleware_RTOS.md) for stack sizes and
   priorities.
+- [ ] Add a minimal hand-written CANopen master in `canOpenTask`, reusing what
+      the smoke test proved: NMT start, a periodic SYNC, inputs from TxPDO1 and
+      outputs on RxPDO1. This unit samples its inputs only at each SYNC, so
+      SYNC must be fast enough, around 20 ms, not to miss a short press of the
+      push button on input 3. See
+      [peripheral_CAN.md](documentation/peripheral_CAN.md).
 - [ ] Add an ISR-driven UART console with DMA on the virtual COM port. The data
       cache stays off, so DMA buffers need no cache maintenance; see
       [peripheral_ETH.md](documentation/peripheral_ETH.md#caches).
@@ -512,7 +521,7 @@ outputs, so this slice doesn't depend on CAN.
       the AEAD tag will detect corruption. Write host-side unit tests for
       encode/decode. Done Dec 2: CCSDS Space Packets, specified in
       [link_protocol.md](documentation/link_protocol.md), encoded and decoded
-      by `app/src/link_packet.c`, with 19 Unity tests run by `make test`. The
+      by `app/src/link_packet.c`, with 20 Unity tests run by `make test`. The
       daemon's Python side is tested against the same vectors when it's
       written.
 - [ ] Bring up UDP over lwIP from ST's example, with static IPs (STM32
@@ -573,8 +582,8 @@ Wireshark shows only ciphertext. Record clips.
 
 **Estimate:** 3 working days. **Status:** Not started
 
-**Done when:** tampered and old images are refused, and the LEDs show the
-running version. Record clips. **This completes the core milestone (Dec 18).**
+**Done when:** tampered and old images are refused, and the LEDs show the boot
+state. Record clips. **This completes the core milestone (Dec 18).**
 
 One bootloader checks the application in internal flash. Images are loaded with
 the J-Link, so this slice doesn't need QSPI.
@@ -591,10 +600,11 @@ the J-Link, so this slice doesn't need QSPI.
       it in the F7's 1 KB OTP area (per RM0385), or state the limit in the
       threat model.
 - [ ] Write the signing script in Python.
-- [ ] Add the version LEDs to the application: v1 blinks red and v2 blinks
-      green, set by build flags (`make app VERSION=1 LED_COLOR=RED`). See
-      [system_boot.md](documentation/system_boot.md) for the expected result at
-      each demo step.
+- [ ] Add the boot-state LEDs: both flashing together in the bootloader, both
+      alternating on a bootloader error, and green solid while the application
+      runs. Add the demo hold: the bootloader stays for `BOOT_HOLD_MS` (a build
+      flag, default 0) or while the blue button is held at reset. See [Boot
+      state LEDs](documentation/system_boot.md#boot-state-leds).
 - [ ] Build the boot attack demos as tests (0.5 day): flipped byte, wrong
       signing key and old signed image. See [Security demos](#security-demos).
 - [ ] Protect the bootloader with flash write-protection, the MPU and readout
@@ -604,17 +614,19 @@ the J-Link, so this slice doesn't need QSPI.
 
 **Notes:**
 
-## Slice 5 (week of Dec 21): CANopen
+## Slice 5 (week of Dec 21): CANopen Monitoring
 
-**Estimate:** 2 working days, timeboxed. **Status:** Not started
+**Estimate:** 1 to 2 working days, timeboxed. **Status:** Not started
 
-**Done when:** a CANopen module input shows on the Pi, and `set` drives a module
-output. Record a clip. CAN on CN13 passed the smoke test on Dec 2.
+**Done when:** unplugging the CAN module shows as a fault on the Pi, and
+plugging it back in recovers without a reset. Record a clip.
 
-- [ ] Add a minimal hand-written CANopen master on the STM32: NMT start, SDO
-      polling of the module's inputs, and heartbeat monitoring. Report module
-      state in telemetry, including an unplugged module or a lost heartbeat.
-- [ ] Switch `canOpenTask` from the button and LEDs to the module.
+The module's inputs and outputs moved to Slice 2 on Dec 3, so this slice only
+adds monitoring.
+
+- [ ] Monitor the module's heartbeat, or its PDOs, and report its state in
+      telemetry: running, lost, or a bus error. Restart it with NMT when it
+      comes back.
 
 **Notes:**
 
@@ -641,6 +653,9 @@ good one. Record a clip.
 - [ ] Add the confirm step: a new application must confirm itself as good, or
       the bootloader restores the last good image from the other slot at the
       next reset.
+- [ ] Pass the booted slot from the bootloader to the application, which then
+      shows green solid for A and red solid for B. See [Boot state
+      LEDs](documentation/system_boot.md#boot-state-leds).
 - [ ] Load test images into the slots with the J-Link until Slice 7.
 - [ ] Add the A/B recovery demo as a test: a signed image that never confirms
       itself. See [Security demos](#security-demos).
@@ -729,8 +744,8 @@ done early:
 - Hardware-in-the-loop tests beyond the attack demos, and fault injection for a
   dropped link or lost module.
 
-If slices run late, cut Slice 5 first (the button and LEDs stay as the I/O),
-then Slice 7 (images are loaded with the J-Link), then Slice 8 (the software
+If slices run late, cut Slice 5 first (the module's I/O still works; only its
+fault reporting is lost), then Slice 7 (images are loaded with the J-Link), then Slice 8 (the software
 test key stays, and the threat model states it), then Slice 6.
 
 ## Security demos
@@ -752,10 +767,10 @@ is pointed at the attacker tool on the Pi 5, which forwards to the daemon.
 | Replay protection       | Set DO2 to 0, then resend a captured "DO2 = 1"        | DO2 stays 0, counter goes up                  | Slice 3  |
 | Man-in-the-middle       | Swap the X25519 public key in transit                 | Signature check fails, no session is set up   | Slice 3  |
 
-The boot demos also show the result on the red and green version LEDs. Covered
-by tests rather than live demos: algorithm test vectors, nonces never repeating,
-and RNG error handling. Forward secrecy is a design property, stated in the
-README without a demo.
+The boot demos also show the result on the red and green boot state LEDs.
+Covered by tests rather than live demos: algorithm test vectors, nonces never
+repeating, and RNG error handling. Forward secrecy is a design property, stated
+in the README without a demo.
 
 Guardrails:
 
@@ -816,6 +831,17 @@ When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
 
+- **Dec 3, 2026:** The red and green LEDs now only show the boot state:
+  flashing together in the bootloader, alternating on a bootloader error, and
+  solid green or red for application A or B. This replaces the per-version
+  LEDs in Slice 4. The bootloader can stay for a demo, with `BOOT_HOLD_MS` or
+  by holding the blue button at reset. The CAN module's inputs and outputs
+  replace the button and LEDs as Slice 2's I/O, so Slice 5 shrinks to
+  monitoring. The link spec's Inputs and Outputs became the module's PDO
+  bytes.
+- **Dec 2, 2026:** Added the link protocol spec (CCSDS Space Packets) and its
+  encoder and decoder, with Unity host unit tests run by `make test`. UDP is up
+  in `linkTask`.
 - **Dec 2, 2026:** Started Slice 2. Put the CAN smoke test behind a
   `CAN_SMOKE` build switch, off by default, to free `canOpenTask`.
 - **Dec 2, 2026:** Moved CAN1 to `PA11` and `PA12` on the micro-USB connector

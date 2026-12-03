@@ -63,7 +63,7 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       `PB7`, at 115200 baud.
 - [x] **Add the version LEDs,** `PI3` (red) and `PI2` (green). Done Nov 5,
       labelled `EXT_LD_RD` and `EXT_LD_GN`. The LEDs and resistors still need
-      wiring.
+      wiring. Since Dec 3 they show the boot state, not the version.
 - [x] **Add the blue user button** on `PI11`. Done Nov 5, labelled `B1_USER`.
 - [x] **Set the QSPI prescaler to 7 (27 MHz) and chip select high time to 6
       cycles.** Done Nov 5, and in the code. Sample shifting stays at None. See
@@ -146,24 +146,27 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
 
   | Variant | Settings | Used for |
   | ------- | -------- | -------- |
-  | `v1_RED` | `VERSION=1 LED_COLOR=RED` | First install; later the old image the version check refuses |
-  | `v2_GREEN` | `VERSION=2 LED_COLOR=GREEN` | The good update |
-  | `v2_GREEN_noconfirm` | `VERSION=2 LED_COLOR=GREEN CONFIRM=0` | The A/B recovery demo |
+  | `v1` | `VERSION=1` | First install; later the old image the version check refuses |
+  | `v2` | `VERSION=2` | The good update |
+  | `v2_noconfirm` | `VERSION=2 CONFIRM=0` | The A/B recovery demo |
+
+  Since Dec 3 the LED colour shows the slot, not the version, so there is no
+  `LED_COLOR` setting; see [Boot state
+  LEDs](documentation/system_boot.md#boot-state-leds).
 
   The tampered and wrong-key images come from the signing script, not the
   build. The proposed plan:
-  1. **Settings:** `VERSION`, `LED_COLOR` and `CONFIRM` in `app/Makefile`,
-     passed as `-DAPP_VERSION`, `-DAPP_LED_<colour>` and `-DAPP_CONFIRM`, and
-     only to `app/` files, so the CubeMX objects stay the same in every
-     variant.
-  2. **One output folder per variant,** such as `build/app/v2_GREEN/`, named
-     from the settings, so variants never overwrite or mix with each other. A
-     clean build takes about 2.6 s, so building each one in full is cheap.
+  1. **Settings:** `VERSION` and `CONFIRM` in `app/Makefile`, passed as
+     `-DAPP_VERSION` and `-DAPP_CONFIRM`, and only to `app/` files, so the
+     CubeMX objects stay the same in every variant.
+  2. **One output folder per variant,** such as `build/app/v2/`, named from
+     the settings, so variants never overwrite or mix with each other. A clean
+     build takes about 2.6 s, so building each one in full is cheap.
   3. **A `flags.txt` file per output folder** that the objects depend on, so
      changed compiler flags always force a rebuild.
-  4. **Targets:** `make app VERSION=2 LED_COLOR=GREEN`, `make images` for all
-     three, and `make flash` with the same settings, which writes a J-Link
-     script for that variant.
+  4. **Targets:** `make app VERSION=2`, `make images` for all three, and
+     `make flash` with the same settings, which writes a J-Link script for
+     that variant.
   5. **Move the LED code** from `StartDefaultTask` in `main.c` into
      `app/src/app.c` as `app_run()`. Do this with the RTT work, which adds the
      same file.

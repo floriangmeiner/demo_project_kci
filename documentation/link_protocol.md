@@ -150,12 +150,15 @@ The STM32 sends one every 500 ms. User data, after the secondary header:
 
 | Field | Bits | Value |
 | ----- | ---- | ----- |
-| Inputs | 8 | Bit 7 (`0x01`): blue button `B1`, 1 = pressed. Other bits 0. |
-| Outputs | 8 | Bit 7 (`0x01`): green LED. Bit 6 (`0x02`): red LED. 1 = on. Other bits 0. |
+| Inputs | 8 | The CAN module's digital inputs 1 to 6, in bits 7 to 2 (`0x01` to `0x20`), 1 = on. Bits 1 and 0 (`0xC0`) are 0. |
+| Outputs | 8 | The CAN module's digital outputs 1 to 6, in bits 7 to 2 (`0x01` to `0x20`), 1 = on. Bits 1 and 0 (`0xC0`) are 0. |
 | Commands accepted | 16 | TCs accepted since boot; wraps at 65535 |
 | Commands rejected | 16 | TCs rejected since boot; wraps at 65535 |
 
-Data length is 9.
+Data length is 9. Inputs is the byte the module last sent in its TxPDO1, and
+Outputs the byte the STM32 last sent it in RxPDO1, both unchanged. Outputs is
+what the STM32 commanded: the module doesn't report its outputs back. See
+[peripheral_CAN.md](peripheral_CAN.md) for what is wired to each input.
 
 ### 0x020 Set outputs
 
@@ -236,15 +239,15 @@ Bytes in hex, first byte first. Encoders MUST produce exactly these bytes,
 and decoders MUST decode them to these values. The host unit tests in C and
 Python both use them.
 
-**Status:** APID `0x010`, sequence count 5, uptime 123456 ms, button pressed,
-red LED on, green LED off, 3 commands accepted, 1 rejected.
+**Status:** APID `0x010`, sequence count 5, uptime 123456 ms, input 1 on,
+output 2 on, 3 commands accepted, 1 rejected.
 
 ```text
 08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01
 ```
 
 **Set outputs:** APID `0x020`, sequence count 7, Mask `0x03`, Value `0x01`
-(green on, red off).
+(output 1 on, output 2 off).
 
 ```text
 10 20 c0 07 00 01 03 01
@@ -274,7 +277,7 @@ ms, for the Set outputs above, Result 0.
 | ----- | ------ |
 | `10 30 c0 08 00 01 03 01` | 1: unknown APID `0x030` |
 | `10 20 c0 09 00 02 03 01 00` | 2: Data length 2 for Set outputs |
-| `10 20 c0 0a 00 01 04 04` | 3: reserved bit set in Mask and Value |
+| `10 20 c0 0a 00 01 40 40` | 3: reserved bit set in Mask and Value |
 
 ## Security (Slice 3)
 

@@ -95,31 +95,48 @@ The application always runs from internal flash.
 5. If it resets without confirming, for example from a crash or a watchdog
    timeout, stage 2 restores the last good image from the other slot.
 
-## Showing which version is running
+## Boot state LEDs
 
-Each application version blinks its own LED, so the result of an update can be
-seen on video without a debugger. RTT logs print the version as well.
+The red and green LEDs show where the boot is and which slot is running, so
+the result of an update can be seen on video without a debugger. RTT logs
+print the version as well. Decided Dec 3, 2026.
 
-This takes two general-purpose outputs, each driving an external LED through a
-series resistor: `PI3` (D7) for red and `PI2` (D8) for green. See [Pin
-assignments](../PLAN.md#pin-assignments). They're set in the CubeMX project, but
-the LEDs aren't wired yet.
+The LEDs are on `PI3` (D7, red) and `PI2` (D8, green), each through a series
+resistor. See [Pin assignments](../PLAN.md#pin-assignments). They're set in
+the CubeMX project, but not wired yet. They show only the boot state; the
+link's inputs and outputs are on the CAN module.
 
-The colour belongs to the version, not the slot, and is set at build time. The
-source code is the same apart from these flags:
+| State | Red | Green | Driven by |
+| ----- | --- | ----- | --------- |
+| In the bootloader | Flashing | Flashing, together with red | Bootloader |
+| Bootloader error: no valid image, or a check failed | Flashing | Flashing, opposite to red | Bootloader |
+| Application from slot A running | Off | On | Application |
+| Application from slot B running | On | Off | Application |
 
-```bash
-make app VERSION=1 LED_COLOR=RED
-make app VERSION=2 LED_COLOR=GREEN
-```
+- **Together means at the same instant.** Both pins are on port I, so the
+  bootloader switches them with a single register write.
+- **The bootloader is normally too quick to see.** With a valid image it jumps
+  to the application within milliseconds. For a demo it can stay, flashing,
+  either for `BOOT_HOLD_MS` milliseconds, a bootloader build flag that defaults
+  to 0 and must be 0 in release builds, or for as long as the blue button B1 is
+  held at reset. A hold only delays the jump: the image is still verified.
+- **The application learns its slot from the bootloader.** Every image is
+  linked for the same internal flash address (see [Slots A and
+  B](#slots-a-and-b)), so only the bootloader knows which slot it copied.
+  Until it passes that on (Slice 6), the application shows slot A.
+- **LD1 stays the heartbeat.** With a slot LED lit solid, LD1 blinking at 1 Hz
+  is the only sign the application is still running.
+- **Both off** means the boot stopped before either the bootloader or the
+  application set them, for example in a fault before the LEDs were set up.
 
-| Demo step                                    | Expected result                          |
-| -------------------------------------------- | ---------------------------------------- |
-| v1 installed                                 | Red blinks                               |
-| v2 built to never confirm itself, then reset | Green blinks briefly, then back to red   |
-| Good v2 installed                            | Green blinks                             |
-| Tampered image                               | Refused, green keeps blinking            |
-| Old signed v1, after v2 is confirmed         | Refused by the version check, green keeps blinking |
+Expected results in the boot demos, starting with v1 in slot A:
 
-Only the application drives these LEDs, so both staying off means the boot
-stopped before the application ran.
+| Demo step | Expected result |
+| --------- | --------------- |
+| v1 running | Green on |
+| v2 built never to confirm itself, installed in slot B, then reset | Red on briefly, then back to green after the next reset |
+| Good v2 installed in slot B | Red on |
+| Tampered image | Refused, the LED doesn't change |
+| Old signed v1, after v2 is confirmed | Refused by the version check, red stays on |
+| No valid image in either slot | Both flashing, opposite to each other |
+| Reset with B1 held | Both flashing together until B1 is released, then the slot's colour |

@@ -27,13 +27,11 @@
 #define PKT_CMD_ACK_LEN       15u
 #define PKT_MAX_LEN           16u
 
-/* Inputs field of Status */
-#define PKT_IN_BUTTON         0x01u
-
-/* Outputs field of Status, and Mask and Value of Set outputs */
-#define PKT_OUT_GREEN         0x01u
-#define PKT_OUT_RED           0x02u
-#define PKT_OUT_ALL           (PKT_OUT_GREEN | PKT_OUT_RED)
+/* Inputs and Outputs of Status, and Mask and Value of Set outputs: the CAN
+ * module's digital inputs or outputs 1 to 6, as bits 0x01 to 0x20, the same
+ * as in its PDOs. PKT_IO(n) is input or output n. */
+#define PKT_IO(n)             (1u << ((n) - 1u))
+#define PKT_IO_ALL            0x3Fu
 
 /* Result field of Command acknowledgement */
 typedef enum {
@@ -45,8 +43,8 @@ typedef enum {
 
 typedef struct {
   uint32_t uptime_ms;
-  uint8_t  inputs;         /* PKT_IN_* bits */
-  uint8_t  outputs;        /* PKT_OUT_* bits */
+  uint8_t  inputs;         /* PKT_IO bits */
+  uint8_t  outputs;        /* PKT_IO bits */
   uint16_t cmds_accepted;
   uint16_t cmds_rejected;
 } pkt_status_t;

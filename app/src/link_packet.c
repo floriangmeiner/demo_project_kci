@@ -121,7 +121,7 @@ bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
   /* 8: no reserved bits */
   uint8_t mask = buf[PRIMARY_LEN];
   uint8_t value = buf[PRIMARY_LEN + 1u];
-  if (((mask | value) & (uint8_t)~PKT_OUT_ALL) != 0u) {
+  if (((mask | value) & (uint8_t)~PKT_IO_ALL) != 0u) {
     tc->result = PKT_RESULT_BAD_VALUE;
     return true;
   }
