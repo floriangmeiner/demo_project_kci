@@ -33,6 +33,7 @@
 #include "can_smoke.h"  /* CAN_SMOKE=1 builds the CAN smoke test */
 #include "mpu_test.h"   /* MPU_TEST=n builds violation test n; 0 is none */
 #include "atecc_probe.h" /* ATECC_PROBE=1 builds the ATECC608 probe */
+#include "link.h"       /* UDP link to the ground station */
 #endif
 /* USER CODE END Includes */
 
@@ -597,6 +598,10 @@ void StartCanOpenTask(void *argument)
 void StartLinkTask(void *argument)
 {
   /* USER CODE BEGIN StartLinkTask */
+#ifdef FW_SYSVIEW
+  /* UDP link on port 5005; never returns. Only in our build, which has app/ */
+  link_run();
+#endif
   /* Infinite loop */
   for(;;)
   {

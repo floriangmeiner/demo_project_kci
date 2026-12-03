@@ -8,8 +8,9 @@ on the board. On Nov 27, before our own application code was added, the image
 built with SystemView tracing off (`FW_SYSVIEW=0`) was byte-for-byte identical
 to the one CubeMX's own Makefile produces, which showed our makefiles build
 the generated code correctly. From Nov 29 to Dec 2 the CAN smoke test made the
-two images differ. Since Dec 2 it's off by default, and they're identical
-again; see [Checking our build matches
+two images differ. On Dec 2 it went behind a switch, off by default, and they
+were identical again, until the UDP link code was added later that day. Now
+they always differ; see [Checking our build matches
 CubeMX's](#checking-our-build-matches-cubemxs).
 
 ## Getting the code
@@ -190,15 +191,15 @@ make
 on Nov 27, both before and after adding SystemView. The last two commands go
 back to the normal build.
 
-**It applies again since Dec 2.** From Nov 29, main.c called the CAN smoke
-test whenever `FW_SYSVIEW` was defined, even as 0, so the images differed. Now
-the smoke test, the MPU tests and the ATECC608 probe are each behind their own
-switch (`CAN_SMOKE`, `MPU_TEST`, `ATECC_PROBE`), all 0 by default. With them
-off, their files compile to nothing and the calls in main.c are empty inline
-functions, so `cmp` printed nothing again on Dec 2. It only holds with all
-three switches at 0. Two clean builds of the same commit should also give
-identical images, which is a possible regression check; see
-[TODO.md](../TODO.md).
+**It no longer applies.** From Nov 29, main.c called the CAN smoke test
+whenever `FW_SYSVIEW` was defined, even as 0, so the images differed. On Dec 2
+the smoke test, the MPU tests and the ATECC608 probe each went behind their
+own switch (`CAN_SMOKE`, `MPU_TEST`, `ATECC_PROBE`), all 0 by default, and
+`cmp` printed nothing again. Later that day `linkTask` started running the UDP
+link (`app/src/link.c`). That is application code, built whatever the
+switches say, so our image now always differs from CubeMX's. Two clean builds
+of the same commit should still give identical images, which is a possible
+regression check; see [TODO.md](../TODO.md).
 
 The images only matched after adding `-fmacro-prefix-map`. Before that, our
 build's lwIP assert messages, which contain the source file's path from

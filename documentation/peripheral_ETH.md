@@ -5,9 +5,35 @@ carry the encrypted UDP link to the Raspberry Pi 5.
 
 These values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`)
 and the generated code. Ethernet works on the board: it answers pings at
-`10.1.1.123` from a wired host (Nov 26). UDP, TFTP and the memory placement
+`10.1.1.123` from a wired host (Nov 26), and the UDP link works over the home
+network (Dec 2; see [UDP link](#udp-link)). TFTP and the memory placement
 below haven't been tested, so the recommendations are proposals until they
 are.
+
+## UDP link
+
+`linkTask` runs `link_run()` from `app/src/link.c`, using lwIP's socket API.
+It uses UDP port 5005 on both ends, and the ground station's address is set in
+`app/inc/link.h`.
+
+- Every second it sends `kepler hb <n>` to the ground station. The telemetry
+  packet format will replace this line.
+- It sends every datagram from the ground station back unchanged, and drops
+  datagrams from any other address.
+- It waits with `select()`, so lwIP's `LWIP_SO_RCVTIMEO` can stay off.
+- It waits until `MX_LWIP_Init()` in `defaultTask` has brought the interface
+  up before opening its socket.
+
+For now the board is on the home network (`10.1.1.0/24`, router at
+`10.1.1.1`), and the ground station is the laptop at `10.1.1.214`. Before
+going back to the direct cable, change `LINK_GS_IP0` to `LINK_GS_IP3` to the
+Pi's address, and give the Pi an address that isn't on the home subnet's
+interface. The plan's `10.1.1.1` is the home router's address, so the Pi can't
+use it while its Wi-Fi is on `10.1.1.0/24`.
+
+Tested Dec 2 from the laptop over Wi-Fi: heartbeats arrived about once a
+second, and a 5-byte and a 400-byte datagram came back unchanged, in 3.5 ms
+and 11.3 ms.
 
 ## Settings
 

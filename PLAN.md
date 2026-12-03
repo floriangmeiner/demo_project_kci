@@ -523,6 +523,12 @@ outputs, so this slice doesn't depend on CAN.
 - Dec 2: the CAN smoke test is now behind `CAN_SMOKE=1`, off by default, so
   `canOpenTask` is free for the button and LEDs. With all the debug switches
   off, the `FW_SYSVIEW=0` image is byte-for-byte identical to CubeMX's again.
+- Dec 2: UDP is up in `linkTask` (`app/src/link.c`), tested over the home
+  network with the laptop (`10.1.1.214`) as the ground station: a heartbeat
+  every second, and an echo of each datagram. The ground station's address is
+  set in `app/inc/link.h`. Before the direct cable, pick a Pi address that
+  doesn't clash with the home network, where `10.1.1.1` is the router. Our
+  image no longer matches CubeMX's, because the link is application code.
 
 ## Slice 3 (week of Dec 7): Secure Link and Link Attacks
 
