@@ -5,7 +5,7 @@ The one process that owns the link to the STM32. It:
   - receives Status and Command acknowledgements, keeps the latest Status,
     and logs changes;
   - answers the CLI over the control socket, sending Set outputs for it and
-    waiting for the acknowledgement.
+    waiting for the acknowledgement, and streaming each Status to watchers.
 
 Three threads: receive, keep-alive, and the control server's, which starts
 one more per request. self._lock guards everything they share.
@@ -13,10 +13,12 @@ one more per request. self._lock guards everything they share.
 from __future__ import annotations
 
 import logging
+import queue
 import signal
 import threading
 import time
 from pathlib import Path
+from typing import Iterator
 
 from . import control, packets
 from .link import Link
@@ -30,6 +32,13 @@ STM32_TIMEOUT_S = 1.5
 ACK_TIMEOUT_S = 1.0
 
 RX_POLL_S = 0.2
+
+# A watcher with no Status for this long gets an idle event, so it can show
+# the link going stale
+WATCH_IDLE_S = 0.25
+
+# Events a slow watcher may fall behind by before it misses some
+WATCH_QUEUE_LEN = 100
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +57,8 @@ class GroundStation:
         self._status_gaps = 0
         # Acknowledgements of Set outputs, by TC sequence count
         self._acks: dict[int, packets.CmdAck] = {}
+        # One queue of events per watch request
+        self._watchers: set[queue.Queue] = set()
         self._server: control.Server | None = None
         self._threads: list[threading.Thread] = []
 
@@ -105,14 +116,34 @@ class GroundStation:
 
     def _on_status(self, s: packets.Status) -> None:
         old = self._status
-        if old is not None and s.seq != (old.seq + 1) & packets.SEQ_MASK:
+        now = time.monotonic()
+        missed = 0
+        restarted = old is not None and s.uptime_ms < old.uptime_ms
+        if restarted:
+            log.warning("STM32 restarted: uptime %d ms", s.uptime_ms)
+        elif old is not None and s.seq != (old.seq + 1) & packets.SEQ_MASK:
+            missed = (s.seq - old.seq - 1) & packets.SEQ_MASK
             self._status_gaps += 1
             log.warning("Status sequence %d after %d: lost or reordered",
                         s.seq, old.seq)
         if old is None or (s.inputs, s.outputs) != (old.inputs, old.outputs):
             log.info("Inputs 0x%02x, outputs 0x%02x", s.inputs, s.outputs)
+        self._publish({
+            "type": "status",
+            "time": time.time(),
+            "interval_ms": (None if old is None else
+                            round((now - self._status_time) * 1000)),
+            "missed": missed,
+            "restarted": restarted,
+            "seq": s.seq,
+            "uptime_ms": s.uptime_ms,
+            "inputs": s.inputs,
+            "outputs": s.outputs,
+            "cmds_accepted": s.cmds_accepted,
+            "cmds_rejected": s.cmds_rejected,
+        })
         self._status = s
-        self._status_time = time.monotonic()
+        self._status_time = now
         if not self._stm32_present:
             self._stm32_present = True
             log.info("STM32 found, uptime %d ms", s.uptime_ms)
@@ -130,9 +161,16 @@ class GroundStation:
             self._stm32_present = False
             log.warning("STM32 lost: no Status for %.1f s", STM32_TIMEOUT_S)
 
+    def _publish(self, event: dict) -> None:
+        for q in self._watchers:
+            try:
+                q.put_nowait(event)
+            except queue.Full:
+                pass   # that watcher is too slow; it misses this one
+
     # --- Control requests --------------------------------------------------
 
-    def handle_request(self, req: dict) -> dict:
+    def handle_request(self, req: dict) -> dict | Iterator[dict]:
         cmd = req.get("cmd")
         if cmd == "ping":
             return {"ok": True}
@@ -140,6 +178,8 @@ class GroundStation:
             return self._status_reply()
         if cmd == "set":
             return self._set_outputs(req.get("mask"), req.get("value"))
+        if cmd == "watch":
+            return self._watch()
         return {"ok": False, "error": f"unknown cmd {cmd!r}"}
 
     def _status_reply(self) -> dict:
@@ -181,3 +221,28 @@ class GroundStation:
         if not reply["ok"]:
             reply["error"] = f"STM32 rejected it: {ack.result.name}"
         return reply
+
+    def _watch(self) -> Iterator[dict]:
+        """Every Status as it arrives, and an idle event after each
+        WATCH_IDLE_S without one. Runs until the watcher disconnects or the
+        daemon stops."""
+        q: queue.Queue = queue.Queue(maxsize=WATCH_QUEUE_LEN)
+        with self._lock:
+            self._watchers.add(q)
+        try:
+            while not self._stop.is_set():
+                try:
+                    event = q.get(timeout=WATCH_IDLE_S)
+                except queue.Empty:
+                    with self._lock:
+                        event = {
+                            "type": "idle",
+                            "time": time.time(),
+                            "age_ms": (None if self._status is None else
+                                       round((time.monotonic() -
+                                              self._status_time) * 1000)),
+                        }
+                yield event
+        finally:
+            with self._lock:
+                self._watchers.discard(q)

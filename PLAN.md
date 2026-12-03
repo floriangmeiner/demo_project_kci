@@ -530,8 +530,10 @@ Slice 5.
       10.1.1.123, Pi 10.1.1.1) and a direct cable to the Pi 5. Leave the
       Ethernet buffers where the linker puts them for now; see [Memory
       placement](documentation/peripheral_ETH.md#memory-placement).
-- [ ] Write the first version of the daemon, unencrypted: the 500 ms terminal
-      stream and the `set` command.
+- [x] Write the first version of the daemon, unencrypted: the 500 ms terminal
+      stream and the `set` command. Done Dec 3: `kepler-ground watch` and
+      `kepler-ground set`, `on` and `off`; see
+      [ground_station/README.md](ground_station/README.md).
 
 **Notes:**
 
@@ -554,8 +556,8 @@ Slice 5.
   STM32 logs the ground station as lost after 3000 ms without a valid TC. The
   first daemon is in `ground_station/`, managed with uv: `kepler-ground
   daemon` owns the link and logs changes, and `status`, `on`, `off` and `set`
-  ask it over a local socket. It logs changes rather than printing every
-  Status as the stream above shows; that's still to decide.
+  ask it over a local socket. The daemon logs only changes; `kepler-ground
+  watch` prints the stream, one line per Status.
 - Dec 3: tested end to end on the board, with the laptop as the ground
   station and SystemView recording. The STM32 logs `ground station found`
   when the daemon starts, and `lost` about 3 s after it stops. `kepler-ground
@@ -563,6 +565,13 @@ Slice 5.
   3 shows in the daemon log as Inputs `0x14`, and releasing it as `0x10`.
   Input 5 (`0x10`) is the E-stop's normally closed contact, so it reads 1 at
   rest. This meets the slice's "Done when" except the clip and the Pi.
+- Dec 3: `kepler-ground watch` on the board showed every input change,
+  including button taps 60 ms apart, both E-stop contacts, and all six
+  outputs, with no lost packets. Over the laptop's Wi-Fi, every other Status
+  often arrived up to 300 ms late, while the STM32's uptime showed it sending
+  them exactly 500 ms apart; Wi-Fi power saving is the likely cause. `watch`
+  now shows both intervals, so a late packet is marked as the network's or
+  the STM32's.
 
 ## Slice 3 (week of Dec 7): Secure Link and Link Attacks
 

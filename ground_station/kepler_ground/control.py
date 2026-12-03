@@ -5,6 +5,9 @@ of JSON, the daemon answers with one line of JSON and closes. Every request
 has a "cmd" key, and every reply an "ok" key, plus "error" when "ok" is
 false.
 
+A streaming request, such as "watch", gets one line of JSON per event
+instead, until the client closes the connection.
+
 Only processes of the same user can connect: the socket is created in the
 user's runtime directory, and with mode 0600.
 """
@@ -15,9 +18,10 @@ import os
 import socket
 import socketserver
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
-Handler = Callable[[dict], dict]
+# Returns one reply, or an iterator of events for a streaming request
+Handler = Callable[[dict], "dict | Iterator[dict]"]
 
 # Long enough for the daemon to wait for a Command acknowledgement
 CLIENT_TIMEOUT_S = 5.0
@@ -28,23 +32,47 @@ def default_path() -> Path:
     return Path(runtime) / "kepler-ground.sock"
 
 
+def _connect(msg: dict, path: Path | None) -> socket.socket:
+    path = path or default_path()
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(CLIENT_TIMEOUT_S)
+    try:
+        s.connect(str(path))
+    except (FileNotFoundError, ConnectionRefusedError):
+        s.close()
+        raise ConnectionError(
+            f"no daemon at {path}; start it with: kepler-ground daemon"
+        ) from None
+    s.sendall(json.dumps(msg).encode() + b"\n")
+    return s
+
+
 def request(msg: dict, path: Path | None = None) -> dict:
     """Sends one request to the daemon and returns its reply."""
-    path = path or default_path()
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(CLIENT_TIMEOUT_S)
-        try:
-            s.connect(str(path))
-        except (FileNotFoundError, ConnectionRefusedError):
-            raise ConnectionError(
-                f"no daemon at {path}; start it with: kepler-ground daemon"
-            ) from None
-        s.sendall(json.dumps(msg).encode() + b"\n")
-        with s.makefile("rb") as f:
-            line = f.readline()
+    with _connect(msg, path) as s, s.makefile("rb") as f:
+        line = f.readline()
     if not line:
         raise ConnectionError("the daemon closed the connection")
     return json.loads(line)
+
+
+def stream(msg: dict, path: Path | None = None) -> Iterator[dict]:
+    """Sends a streaming request and returns an iterator of its events,
+    which ends with ConnectionError when the daemon stops.
+
+    Connects at once, so a missing daemon raises here. The daemon only
+    starts collecting events once it has read the request, so the first
+    event is the reliable sign that the stream is running."""
+    return _events(_connect(msg, path))
+
+
+def _events(s: socket.socket) -> Iterator[dict]:
+    # Events come at least every few hundred ms while the daemon runs, so
+    # CLIENT_TIMEOUT_S without one means it has hung
+    with s, s.makefile("rb") as f:
+        for line in f:
+            yield json.loads(line)
+    raise ConnectionError("the daemon stopped")
 
 
 class _RequestHandler(socketserver.StreamRequestHandler):
@@ -56,7 +84,17 @@ class _RequestHandler(socketserver.StreamRequestHandler):
             reply = self.server.handler(msg)
         except ValueError as e:
             reply = {"ok": False, "error": str(e)}
-        self.wfile.write(json.dumps(reply).encode() + b"\n")
+        if isinstance(reply, dict):
+            self.wfile.write(json.dumps(reply).encode() + b"\n")
+            return
+        try:
+            for event in reply:
+                self.wfile.write(json.dumps(event).encode() + b"\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass   # the watcher went away
+        finally:
+            reply.close()
 
 
 class Server(socketserver.ThreadingUnixStreamServer):

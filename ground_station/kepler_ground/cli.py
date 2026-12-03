@@ -2,6 +2,7 @@
 
     kepler-ground daemon          run the ground station (keep it running)
     kepler-ground status          show the latest Status from the STM32
+    kepler-ground watch           show each Status as it arrives
     kepler-ground on 1 3          turn outputs 1 and 3 on
     kepler-ground off 3           turn output 3 off
     kepler-ground set 0x03 0x01   Set outputs with a raw mask and value
@@ -67,6 +68,21 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_watch(args: argparse.Namespace) -> int:
+    from .watch import HEADER, LEGEND, WatchView
+
+    view = WatchView()
+    print(LEGEND)
+    print(HEADER, flush=True)
+    try:
+        for event in control.stream({"cmd": "watch"}):
+            for line in view.feed(event):
+                print(line, flush=True)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def _send_set(mask: int, value: int) -> int:
     reply = control.request({"cmd": "set", "mask": mask, "value": value})
     if not reply["ok"]:
@@ -114,6 +130,10 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("status", help="show the latest Status")
     s.add_argument("--json", action="store_true", help="print the raw reply")
     s.set_defaults(func=cmd_status)
+
+    w = sub.add_parser("watch", help="show each Status as it arrives, "
+                                     "until Ctrl-C")
+    w.set_defaults(func=cmd_watch)
 
     for name in ("on", "off"):
         o = sub.add_parser(name, help=f"turn outputs {name}")

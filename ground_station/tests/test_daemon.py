@@ -19,9 +19,9 @@ from kepler_ground.link import Link
 STM32_IP = "127.0.0.2"
 
 
-def tm(apid: int, seq: int, user: bytes) -> bytes:
+def tm(apid: int, seq: int, user: bytes, uptime: int = 1000) -> bytes:
     """A TM packet, built independently of the code under test."""
-    body = struct.pack(">I", 1000) + user
+    body = struct.pack(">I", uptime) + user
     return struct.pack(">HHH", 0x0800 | apid, 0xC000 | seq,
                        len(body) - 1) + body
 
@@ -68,10 +68,10 @@ class FakeStm32:
                     self.ground)
                 self._seq_ack += 1
 
-    def send_status(self, seq: int, inputs: int = 0):
+    def send_status(self, seq: int, inputs: int = 0, uptime: int = 1000):
         self.sock.sendto(
             tm(packets.APID_STATUS, seq,
-               struct.pack(">BBHH", inputs, self.outputs, 0, 0)),
+               struct.pack(">BBHH", inputs, self.outputs, 0, 0), uptime),
             self.ground)
 
     def wait_for(self, apid: int, timeout_s: float = 2.0) -> bytes:
@@ -188,3 +188,53 @@ def test_other_address_is_discarded(setup):
     reply = control.request({"cmd": "status"}, path)
     assert reply["status"] is None
     assert reply["discarded"] == 1
+
+
+def next_statuses(events, n: int, timeout_s: float = 3.0) -> list[dict]:
+    """The next n status events, skipping idle ones."""
+    deadline = time.monotonic() + timeout_s
+    got = []
+    while len(got) < n:
+        assert time.monotonic() < deadline, f"only {len(got)} of {n} Status"
+        e = next(events)
+        if e["type"] == "status":
+            got.append(e)
+    return got
+
+
+def start_watch(stm32, path):
+    stm32.wait_for(packets.APID_KEEPALIVE)   # so it knows where to send
+    events = control.stream({"cmd": "watch"}, path)
+    first = next(events)                     # the stream is running
+    assert first["type"] == "idle"           # nothing received yet
+    assert first["age_ms"] is None
+    return events
+
+
+def test_watch_streams_status_and_idle(setup):
+    stm32, path, _ = setup
+    events = start_watch(stm32, path)
+    stm32.send_status(seq=7, inputs=0x04)
+    stm32.send_status(seq=9, inputs=0x00)
+    got = next_statuses(events, 2)
+    assert [(e["seq"], e["inputs"], e["missed"]) for e in got] == \
+        [(7, 0x04, 0), (9, 0x00, 1)]
+    assert got[0]["interval_ms"] is None
+    events.close()
+
+
+def test_watch_reports_restart(setup):
+    stm32, path, _ = setup
+    events = start_watch(stm32, path)
+    stm32.send_status(seq=50, uptime=9000)
+    stm32.send_status(seq=0, uptime=100)      # rebooted: not a gap
+    got = next_statuses(events, 2)
+    assert got[1]["restarted"] is True
+    assert got[1]["missed"] == 0
+    assert control.request({"cmd": "status"}, path)["status_gaps"] == 0
+    events.close()
+
+
+def test_watch_without_daemon_fails_at_once(tmp_path):
+    with pytest.raises(ConnectionError, match="no daemon"):
+        control.stream({"cmd": "watch"}, tmp_path / "none.sock")

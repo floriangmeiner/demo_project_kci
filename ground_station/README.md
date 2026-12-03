@@ -19,6 +19,7 @@ Each module has one job, and only `link.py` touches the network:
 | `kepler_ground/link.py` | The UDP socket to the STM32, the sequence counts, and receive check 1 (the sender's address) |
 | `kepler_ground/daemon.py` | Sends a Keep-alive every second, keeps the latest Status, notices when the STM32 goes quiet, and answers the CLI |
 | `kepler_ground/control.py` | The local control socket between the CLI and the daemon |
+| `kepler_ground/watch.py` | Turns the daemon's stream of Status events into `watch` lines. No I/O. |
 | `kepler_ground/cli.py` | The `kepler-ground` command |
 
 ```text
@@ -65,6 +66,7 @@ command acknowledgement. Then, from another terminal:
 | Command | Does |
 | ------- | ---- |
 | `uv run kepler-ground status` | Shows the latest Status: inputs, outputs, command counts, uptime |
+| `uv run kepler-ground watch` | Prints one line per Status as it arrives, until Ctrl-C |
 | `uv run kepler-ground on 1 3` | Turns outputs 1 and 3 on |
 | `uv run kepler-ground off 3` | Turns output 3 off |
 | `uv run kepler-ground set 0x05 0x01` | Set outputs with a raw mask and value |
@@ -79,6 +81,40 @@ logs](../documentation/tracing_systemview.md#messages-the-firmware-logs).
 
 The STM32's address and the port default to the values in `app/inc/link.h`.
 `daemon --stm32 <address>` overrides the address.
+
+## Watching the link
+
+`watch` prints a line for each Status, and a STALE line every second while
+none arrives. For example, with a button press and a delay on the network:
+
+```text
+time          seq        stm32      rx  IN 1 2 3 4 5 6  OUT 1 2 3 4 5 6
+17:49:14.530  seq  6164    +385    +385  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0  in 3 on
+17:49:15.030  seq  6165    +500    +500  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0
+17:49:15.850  seq  6166    +500    +820  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0  LATE (network)
+17:49:16.030  seq  6167    +500    +180  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0
+```
+
+Two intervals since the previous Status, in milliseconds, tell where a delay
+comes from:
+
+- **stm32:** by the uptime in each Status, so the time between the STM32
+  sending them. About 500, or less when an input change sends one early.
+- **rx:** the time between their arrival at the daemon.
+
+| Note | Meaning |
+| ---- | ------- |
+| `LATE (network)` | rx over 750 ms, but stm32 normal: the packet was held up on the way |
+| `LATE (STM32)` | stm32 over 750 ms: the firmware sent it late |
+| `N MISSED` | N sequence counts skipped: packets lost |
+| `STM32 RESTARTED` | The uptime went down: the STM32 rebooted, so no packets were lost |
+| `in 3 on`, `out 1 off` | An input or output changed since the previous line |
+
+Over Wi-Fi, expect some `LATE (network)` lines. On Dec 3, on the laptop's
+Wi-Fi, every other Status often arrived up to 300 ms late while the STM32
+sent them exactly 500 ms apart. Wi-Fi power saving is the likely cause, not
+yet confirmed. A wired link, such as the Pi's direct cable, shouldn't show
+it.
 
 ## Tests
 

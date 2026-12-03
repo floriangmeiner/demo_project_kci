@@ -253,6 +253,8 @@ The spec stays the authority: a change to a vector is made in
 On Dec 3, with the Keep-alive added, the 16 C tests and 40 Python tests
 passed. Seven deliberate bugs in the C Keep-alive code and ten in the Python
 code each made a test fail; the four that first didn't led to new tests.
+Adding `kepler-ground watch` brought the Python tests to 58, checked the same
+way.
 
 ## Compiler and linker settings
 
