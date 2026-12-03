@@ -1,0 +1,133 @@
+/*
+ * Link packets. See link_packet.h and documentation/link_protocol.md.
+ *
+ * Every field is written and read a byte at a time, big-endian, so the code
+ * doesn't depend on the CPU's byte order or on struct layout.
+ */
+#include "link_packet.h"
+
+#define PRIMARY_LEN     6u
+#define SECONDARY_LEN   4u
+#define MIN_LEN         (PRIMARY_LEN + 1u)
+
+#define TYPE_TM         0u
+#define TYPE_TC         1u
+#define SEQ_FLAGS_UNSEG 3u
+#define APID_MASK       0x07FFu
+#define SEQ_MASK        0x3FFFu
+
+static void put_u16(uint8_t *p, uint16_t v)
+{
+  p[0] = (uint8_t)(v >> 8);
+  p[1] = (uint8_t)v;
+}
+
+static void put_u32(uint8_t *p, uint32_t v)
+{
+  p[0] = (uint8_t)(v >> 24);
+  p[1] = (uint8_t)(v >> 16);
+  p[2] = (uint8_t)(v >> 8);
+  p[3] = (uint8_t)v;
+}
+
+static uint16_t get_u16(const uint8_t *p)
+{
+  return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
+
+/* Writes the primary header of a TM packet of total_len bytes, which always
+ * has a secondary header, then the secondary header itself. */
+static void put_tm_headers(uint8_t *buf, uint16_t apid, uint16_t seq,
+                           size_t total_len, uint32_t uptime_ms)
+{
+  put_u16(&buf[0], (uint16_t)((TYPE_TM << 12) | (1u << 11) |
+                              (apid & APID_MASK)));
+  put_u16(&buf[2], (uint16_t)((SEQ_FLAGS_UNSEG << 14) | (seq & SEQ_MASK)));
+  put_u16(&buf[4], (uint16_t)(total_len - PRIMARY_LEN - 1u));
+  put_u32(&buf[PRIMARY_LEN], uptime_ms);
+}
+
+size_t pkt_encode_status(uint8_t *buf, size_t cap, uint16_t seq,
+                         const pkt_status_t *status)
+{
+  if (cap < PKT_STATUS_LEN) {
+    return 0;
+  }
+  put_tm_headers(buf, PKT_APID_STATUS, seq, PKT_STATUS_LEN,
+                 status->uptime_ms);
+  uint8_t *d = &buf[PRIMARY_LEN + SECONDARY_LEN];
+  d[0] = status->inputs;
+  d[1] = status->outputs;
+  put_u16(&d[2], status->cmds_accepted);
+  put_u16(&d[4], status->cmds_rejected);
+  return PKT_STATUS_LEN;
+}
+
+size_t pkt_encode_cmd_ack(uint8_t *buf, size_t cap, uint16_t seq,
+                          const pkt_cmd_ack_t *ack)
+{
+  if (cap < PKT_CMD_ACK_LEN) {
+    return 0;
+  }
+  put_tm_headers(buf, PKT_APID_CMD_ACK, seq, PKT_CMD_ACK_LEN,
+                 ack->uptime_ms);
+  uint8_t *d = &buf[PRIMARY_LEN + SECONDARY_LEN];
+  put_u16(&d[0], (uint16_t)(ack->tc_apid & APID_MASK));
+  put_u16(&d[2], (uint16_t)(ack->tc_seq & SEQ_MASK));
+  d[4] = (uint8_t)ack->result;
+  return PKT_CMD_ACK_LEN;
+}
+
+bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
+{
+  /* 2: room for a primary header and one data byte */
+  if (len < MIN_LEN) {
+    return false;
+  }
+
+  uint16_t id = get_u16(&buf[0]);
+  uint16_t seq_ctl = get_u16(&buf[2]);
+  size_t data_len = (size_t)get_u16(&buf[4]) + 1u;
+
+  /* 3: version 0, unsegmented */
+  if ((id >> 13) != 0u || (seq_ctl >> 14) != SEQ_FLAGS_UNSEG) {
+    return false;
+  }
+  /* 4: the datagram is exactly one packet */
+  if (len != PRIMARY_LEN + data_len) {
+    return false;
+  }
+  /* 5: a TC, which has no secondary header */
+  if (((id >> 12) & 1u) != TYPE_TC || ((id >> 11) & 1u) != 0u) {
+    return false;
+  }
+
+  /* From here on, every packet is acknowledged */
+  tc->apid = (uint16_t)(id & APID_MASK);
+  tc->seq = (uint16_t)(seq_ctl & SEQ_MASK);
+  tc->mask = 0;
+  tc->value = 0;
+
+  /* 6: known APID */
+  if (tc->apid != PKT_APID_SET_OUTPUTS) {
+    tc->result = PKT_RESULT_UNKNOWN_APID;
+    return true;
+  }
+  /* 7: length for the APID */
+  if (len != PKT_SET_OUTPUTS_LEN) {
+    tc->result = PKT_RESULT_BAD_LENGTH;
+    return true;
+  }
+  /* 8: no reserved bits */
+  uint8_t mask = buf[PRIMARY_LEN];
+  uint8_t value = buf[PRIMARY_LEN + 1u];
+  if (((mask | value) & (uint8_t)~PKT_OUT_ALL) != 0u) {
+    tc->result = PKT_RESULT_BAD_VALUE;
+    return true;
+  }
+
+  tc->mask = mask;
+  tc->value = value;
+  tc->result = PKT_RESULT_ACCEPTED;
+  return true;
+}

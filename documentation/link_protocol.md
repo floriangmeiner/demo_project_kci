@@ -20,9 +20,12 @@ nothing.
 ## Status
 
 Draft, Dec 2, 2026, for Slice 2 (unencrypted). Slice 3 adds encryption and
-authentication; see [Security (Slice 3)](#security-slice-3). Nothing in this
-file is implemented yet. The firmware still sends the bring-up heartbeat
-described in [peripheral_ETH.md](peripheral_ETH.md#udp-link).
+authentication; see [Security (Slice 3)](#security-slice-3).
+
+The STM32's encoder and decoder are in `app/src/link_packet.c`, tested on the
+PC against the [test vectors](#test-vectors) with `make test`. The firmware
+doesn't use them yet: it still sends the bring-up heartbeat described in
+[peripheral_ETH.md](peripheral_ETH.md#udp-link).
 
 ## Conventions
 
@@ -262,6 +265,7 @@ ms, for the Set outputs above, Result 0.
 | `30 20 c0 07 00 01 03 01` | 3: Ver is `001` |
 | `10 20 00 07 00 01 03 01` | 3: SF is `00` |
 | `10 20 c0 07 00 02 03 01` | 4: length doesn't match Data length |
+| `10 20 c0 07 00 01 03 01 00` | 4: one byte more than Data length says |
 | `08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01` at the STM32 | 5: TM sent to the STM32 |
 
 **TCs the STM32 MUST reject with an acknowledgement:**

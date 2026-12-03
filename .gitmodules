@@ -7,3 +7,6 @@
 [submodule "vendors/segger/rtt"]
 	path = vendors/segger/rtt
 	url = https://github.com/SEGGERMicro/RTT.git
+[submodule "vendors/throwtheswitch/unity"]
+	path = vendors/throwtheswitch/unity
+	url = https://github.com/ThrowTheSwitch/Unity.git

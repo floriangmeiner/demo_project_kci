@@ -1,0 +1,86 @@
+/*
+ * Link packets: CCSDS Space Packets between the STM32 and the ground station.
+ *
+ * Encodes the telemetry (TM) the STM32 sends, and decodes and checks the
+ * telecommands (TC) it receives, as defined in documentation/link_protocol.md.
+ * Plain C with no HAL, RTOS or lwIP, so the host unit tests in tests/unit/
+ * build it too.
+ *
+ * Sequence counts are kept by the caller, one per APID. The encoders use the
+ * low 14 bits, so the caller can simply increment a uint16_t.
+ */
+#ifndef LINK_PACKET_H
+#define LINK_PACKET_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* APIDs (application process IDs) */
+#define PKT_APID_STATUS       0x010u  /* TM */
+#define PKT_APID_SET_OUTPUTS  0x020u  /* TC */
+#define PKT_APID_CMD_ACK      0x021u  /* TM */
+
+/* Whole packet sizes, headers included */
+#define PKT_STATUS_LEN        16u
+#define PKT_SET_OUTPUTS_LEN   8u
+#define PKT_CMD_ACK_LEN       15u
+#define PKT_MAX_LEN           16u
+
+/* Inputs field of Status */
+#define PKT_IN_BUTTON         0x01u
+
+/* Outputs field of Status, and Mask and Value of Set outputs */
+#define PKT_OUT_GREEN         0x01u
+#define PKT_OUT_RED           0x02u
+#define PKT_OUT_ALL           (PKT_OUT_GREEN | PKT_OUT_RED)
+
+/* Result field of Command acknowledgement */
+typedef enum {
+  PKT_RESULT_ACCEPTED     = 0,
+  PKT_RESULT_UNKNOWN_APID = 1,
+  PKT_RESULT_BAD_LENGTH   = 2,
+  PKT_RESULT_BAD_VALUE    = 3,
+} pkt_result_t;
+
+typedef struct {
+  uint32_t uptime_ms;
+  uint8_t  inputs;         /* PKT_IN_* bits */
+  uint8_t  outputs;        /* PKT_OUT_* bits */
+  uint16_t cmds_accepted;
+  uint16_t cmds_rejected;
+} pkt_status_t;
+
+typedef struct {
+  uint32_t     uptime_ms;
+  uint16_t     tc_apid;
+  uint16_t     tc_seq;
+  pkt_result_t result;
+} pkt_cmd_ack_t;
+
+/* A received TC, after checking */
+typedef struct {
+  uint16_t     apid;
+  uint16_t     seq;
+  pkt_result_t result;  /* PKT_RESULT_ACCEPTED: the fields below are valid */
+  uint8_t      mask;    /* Set outputs */
+  uint8_t      value;   /* Set outputs */
+} pkt_tc_t;
+
+/* Each encoder writes one packet to buf and returns its length, or returns 0
+ * and writes nothing if cap is too small. */
+size_t pkt_encode_status(uint8_t *buf, size_t cap, uint16_t seq,
+                         const pkt_status_t *status);
+size_t pkt_encode_cmd_ack(uint8_t *buf, size_t cap, uint16_t seq,
+                          const pkt_cmd_ack_t *ack);
+
+/* Checks a datagram received by the STM32, in the order the spec gives
+ * (checks 2 to 8; the caller does check 1, the sender's address).
+ *
+ * Returns false if the packet must be discarded without an acknowledgement.
+ * Returns true if it must be acknowledged: tc->apid, tc->seq and tc->result
+ * are then set, and the command is to be carried out only if tc->result is
+ * PKT_RESULT_ACCEPTED. */
+bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc);
+
+#endif /* LINK_PACKET_H */

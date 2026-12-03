@@ -58,7 +58,7 @@ code they're used to build or check.
 | STM32CubeMX              | Code generation     | ST SLA0048 (not read in full)               | [SLA0048](https://www.st.com/sla0048)                                        | In use (6.18.1) |
 | VS Code                  | Editor              | Microsoft product license; source code is MIT | [Product license](https://code.visualstudio.com/license)                   | In use |
 | pytest                   | Hardware tests      | MIT                                         | [LICENSE](https://github.com/pytest-dev/pytest/blob/main/LICENSE)            | Planned     |
-| Unity                    | Unit tests          | MIT                                         | [LICENSE.txt](https://github.com/ThrowTheSwitch/Unity/blob/master/LICENSE.txt) | Undecided |
+| Unity                    | Unit tests          | MIT (checked Dec 2, 2026, at v2.7.0)        | [LICENSE.txt](https://github.com/ThrowTheSwitch/Unity/blob/v2.7.0/LICENSE.txt) | In use: git submodule at `vendors/throwtheswitch/unity/` (v2.7.0) |
 | GoogleTest               | Unit tests          | BSD-3-Clause                                | [LICENSE](https://github.com/google/googletest/blob/main/LICENSE)            | Undecided   |
 | cppcheck                 | Static analysis     | GPL-3.0                                     | [COPYING](https://github.com/danmar/cppcheck/blob/main/COPYING)              | Undecided   |
 | clang-tidy               | Static analysis     | Apache-2.0 with LLVM Exceptions             | [LICENSE.TXT](https://github.com/llvm/llvm-project/blob/main/LICENSE.TXT)    | Undecided   |
