@@ -34,6 +34,7 @@
 #include "mpu_test.h"   /* MPU_TEST=n builds violation test n; 0 is none */
 #include "atecc_probe.h" /* ATECC_PROBE=1 builds the ATECC608 probe */
 #include "link.h"       /* UDP link to the ground station */
+#include "canopen_master.h" /* CANopen master for the I/O module */
 #endif
 /* USER CODE END Includes */
 
@@ -539,8 +540,9 @@ void StartDefaultTask(void *argument)
   (void)HAL_UART_Transmit(&huart1, (const uint8_t *)uart_boot_line,
                           sizeof(uart_boot_line) - 1u, 100u);
 
-  /* Heartbeat: LD1 blinks at 1 Hz while the scheduler runs. A steady LED
-   * means this thread stopped, for example in a fault handler or hook. */
+  /* Heartbeat: LD1 blinks at 1 Hz while the scheduler runs, and at 10 Hz
+   * while the Ethernet link is down (our build only). A steady LED means
+   * this thread stopped, for example in a fault handler or hook. */
 #if FW_SYSVIEW
   trace_start();
   LOG("Boot complete: scheduler and network running");
@@ -549,14 +551,29 @@ void StartDefaultTask(void *argument)
   /* Does nothing unless built with MPU_TEST=n; then it faults on purpose */
   mpu_test_run(&huart1);
 #endif
+  /* Runs every 50 ms. Toggling every 10th pass gives 1 Hz; every pass,
+   * 10 Hz. */
+  uint32_t pass = 0u;
   for(;;)
   {
-    HAL_GPIO_TogglePin(LD1_GPIO_Port, LD1_Pin);
-#if FW_SYSVIEW
-    /* Plot the heap every 500 ms, log a status line every 10 s */
-    trace_periodic();
+#ifdef FW_SYSVIEW
+    int link_down = !link_ethernet_up();
+#else
+    int link_down = 0;
 #endif
-    osDelay(500);
+    if (link_down || (pass % 10u) == 0u)
+    {
+      HAL_GPIO_TogglePin(LD1_GPIO_Port, LD1_Pin);
+    }
+#if FW_SYSVIEW
+    if ((pass % 10u) == 0u)
+    {
+      /* Plot the heap every 500 ms, log a status line every 10 s */
+      trace_periodic();
+    }
+#endif
+    pass++;
+    osDelay(50);
   }
   /* USER CODE END 5 */
 }
@@ -580,6 +597,10 @@ void StartCanOpenTask(void *argument)
 #if defined(FW_SYSVIEW) && !MPU_TEST
   /* Left out of MPU test builds, so the two don't share the UART */
   can_smoke_run(&hcan1, &huart1);
+#endif
+#ifdef FW_SYSVIEW
+  /* The module's inputs and outputs, every 20 ms; never returns */
+  canopen_master_run(&hcan1);
 #endif
   for(;;)
   {

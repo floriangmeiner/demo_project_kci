@@ -66,11 +66,21 @@ PI1 ── SB8 ── R59 (510 Ω) ── LD1 (green) ── GND
 
 ### Heartbeat
 
-Since Nov 26, `StartDefaultTask` in `main.c` toggles LD1 every 500 ms with
-`HAL_GPIO_TogglePin` and `osDelay(500)`, so it blinks at 1 Hz while the
-scheduler runs. A steady LED, on or off, means that thread has stopped, for
-example in a fault handler, a FreeRTOS hook or `Error_Handler`. Confirmed on
-the board on Nov 26.
+`StartDefaultTask` in `main.c` drives LD1 from a loop that runs every 50 ms:
+
+| LD1 | Meaning |
+| --- | ------- |
+| Blinking at 1 Hz | Running, Ethernet link up |
+| Blinking at 10 Hz | Running, Ethernet link down: the cable is out, or the other end is off |
+| Steady, on or off | `defaultTask` has stopped, for example in a fault handler, a FreeRTOS hook or `Error_Handler` |
+
+The 1 Hz blink has run since Nov 26. The 10 Hz blink was added on Dec 3 and
+uses `link_ethernet_up()` from `app/src/link.c`, which reads the link flag
+that lwIP's EthLink thread keeps from the PHY. It only exists in our build;
+CubeMX's own build always blinks at 1 Hz. "Link down" means the Ethernet link
+itself. A ground station that stops talking while the cable stays connected
+doesn't show, because the ground station doesn't yet send anything at regular
+intervals.
 
 ## Why push-pull
 

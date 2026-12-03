@@ -127,7 +127,7 @@ CCSDS time code (CUC or CDS), because the STM32 has no clock set to real time.
 
 | APID | Name | Type | Direction | Packet size | When |
 | ---- | ---- | ---- | --------- | ----------- | ---- |
-| `0x010` | Status | TM | STM32 to ground | 16 bytes | Every 500 ms |
+| `0x010` | Status | TM | STM32 to ground | 16 bytes | Every 500 ms, and when an input changes |
 | `0x020` | Set outputs | TC | Ground to STM32 | 8 bytes | On request |
 | `0x021` | Command acknowledgement | TM | STM32 to ground | 15 bytes | After each TC |
 
@@ -136,7 +136,9 @@ other values are free for later slices, such as CANopen data in Slice 5.
 
 ### 0x010 Status
 
-The STM32 sends one every 500 ms. User data, after the secondary header:
+The STM32 sends one every 500 ms, and also as soon as Inputs changes, so a
+short press shows on the ground. The next regular one follows 500 ms after
+that. User data, after the secondary header:
 
 ```text
  0                   1                   2                   3

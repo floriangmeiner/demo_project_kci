@@ -16,10 +16,11 @@ are.
 It uses UDP port 5005 on both ends, and the ground station's address is set in
 `app/inc/link.h`.
 
-- Every second it sends `kepler hb <n>` to the ground station. The telemetry
-  packet format will replace this line.
-- It sends every datagram from the ground station back unchanged, and drops
-  datagrams from any other address.
+- It sends the packets in [link_protocol.md](link_protocol.md): Status every
+  500 ms and when a CAN module input changes, and a Command acknowledgement
+  for each telecommand. Set outputs goes to `canOpenTask` through
+  `app/src/io_state.c`.
+- It drops datagrams from any address but the ground station's.
 - It waits with `select()`, so lwIP's `LWIP_SO_RCVTIMEO` can stay off.
 - It waits until `MX_LWIP_Init()` in `defaultTask` has brought the interface
   up before opening its socket.
@@ -31,9 +32,15 @@ Pi's address, and give the Pi an address that isn't on the home subnet's
 interface. The plan's `10.1.1.1` is the home router's address, so the Pi can't
 use it while its Wi-Fi is on `10.1.1.0/24`.
 
-Tested Dec 2 from the laptop over Wi-Fi: heartbeats arrived about once a
-second, and a 5-byte and a 400-byte datagram came back unchanged, in 3.5 ms
-and 11.3 ms.
+Tested from the laptop over Wi-Fi:
+
+- **Dec 2,** with the bring-up version, which sent a heartbeat line every
+  second and echoed datagrams back: a 5-byte and a 400-byte datagram came
+  back unchanged, in 3.5 ms and 11.3 ms.
+- **Dec 3,** with the packet format: Status arrived every 500 ms. Set outputs
+  was acknowledged with result 0, and the next Status showed the new outputs
+  and one more command accepted. A command with a reserved bit was
+  acknowledged with result 3 and counted as rejected.
 
 ## Settings
 

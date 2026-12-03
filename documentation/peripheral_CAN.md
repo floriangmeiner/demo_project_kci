@@ -167,15 +167,44 @@ received, only when a SYNC arrives:
 So the CANopen master either sends SYNC regularly, or sets both transmission
 types to 255 over SDO. A change made over SDO lasts until the next reset,
 unless it's saved with object `0x1010`, which changes the coupler's
-configuration for good. Which one to use is still to decide; see
-[TODO.md](../TODO.md).
+configuration for good. Decided Dec 3: the master sends SYNC every 20 ms and
+leaves the coupler's saved configuration alone.
+
+### CANopen master
+
+`app/src/canopen_master.c` runs in `canOpenTask` in every build, since Dec 3.
+It's the minimal master Slice 2 needs, polled with no CAN interrupts:
+
+- **Every 20 ms:** it sends the outputs on RxPDO1 (`0x204`), then a SYNC
+  (`0x080`). At the SYNC the coupler applies the outputs and answers with its
+  inputs on TxPDO1 (`0x184`). Sampling every 20 ms catches a short press of
+  the push button, and sending the outputs every cycle restores them within
+  one cycle if the coupler restarts.
+- **NMT start only, no SDO:** it sends NMT start at power-up, whenever the
+  coupler sends a boot-up frame, and every second while no inputs arrive. So a
+  coupler powered up late or restarted is picked up without resetting the
+  STM32.
+- **Online or offline:** the coupler counts as offline after 200 ms without
+  inputs. This is logged only; reporting it in telemetry is Slice 5.
+- **Filter:** CAN1's filter bank 0 accepts only `0x184`, `0x704` (boot-up)
+  and `0x084` (EMCY), so other traffic can't fill the 3-frame receive FIFO.
+- **No acknowledging node:** frames left in the transmit mailboxes are
+  aborted when all three are full, so a missing coupler can't block the
+  master.
+
+It shares the inputs and outputs with `linkTask` through `app/src/io_state.c`;
+see [Rules for threads](middleware_RTOS.md#rules-for-threads). Tested Dec 3
+over UDP from the laptop: Set outputs changed the outputs byte, and Status
+reported the inputs.
 
 ### Smoke test
 
 `app/src/can_smoke.c`, run from `canOpenTask`, is a temporary test of the bus
-and the coupler. The CANopen master in Slice 5 replaces it. Since Dec 2 it's
+and the coupler, now replaced by the [CANopen master](#canopen-master). Since
+Dec 2 it's
 off by default, so `canOpenTask` is free for the application; run it with
-`make flash CAN_SMOKE=1`. It prints each step and every frame to
+`make flash CAN_SMOKE=1`. It never returns, so the master doesn't run in that
+build. It prints each step and every frame to
 `/dev/ttyACM0` at 115200 8N1:
 
 1. Listens for 1 s.

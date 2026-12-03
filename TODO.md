@@ -112,12 +112,11 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       module](documentation/peripheral_CAN.md#canopen-module).
 - [ ] **What should the outputs do if the link drops?** Default until decided:
       turn them off after a timeout.
-- [ ] **Should the CANopen master send SYNC, or make the coupler's PDOs
-      event-driven?** The BK5120's PDOs are saved as synchronous
-      (transmission type 1). Sending SYNC leaves the coupler as it is, but
-      inputs are only sampled at each SYNC. Setting type 255 over SDO sends
-      inputs as they change; saving it with `0x1010` changes the coupler's
-      configuration for good. Decide before Slice 5. See [CANopen
+- [x] **Should the CANopen master send SYNC, or make the coupler's PDOs
+      event-driven?** Decided Dec 3: SYNC every 20 ms, which leaves the
+      coupler's saved configuration alone and still catches short presses.
+      The BK5120's PDOs are saved as synchronous (transmission type 1). See
+      [CANopen
       module](documentation/peripheral_CAN.md#frames-to-expect-at-node-id-4).
 - [ ] **How should the E-stop be handled?** It's on inputs 5 (normally closed)
       and 6 (normally open). Options: report it in telemetry only, or also
@@ -362,3 +361,29 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       Friendly License covers a portfolio project made while job hunting.
 - [ ] Check the Ubuntu `gcc-arm-none-eabi` package terms, GNU Make's license and
       ST's SLA0048.
+
+## Extensions after the project
+
+Not part of the schedule in [PLAN.md](PLAN.md). Consider them once Slice 9 is
+done.
+
+- [ ] **Replace the hand-written CANopen master with
+      [CANopenNode](https://github.com/CANopenNode/CANopenNode)** (Apache-2.0),
+      as a git submodule. Added Dec 3. The master in
+      `app/src/canopen_master.c` covers only what the demo needs: NMT start, a
+      20 ms SYNC and two 1-byte PDOs. CANopenNode would make the STM32 a full
+      CANopen device, with its own object dictionary and EDS file, plus a
+      heartbeat consumer, EMCY handling and an SDO client. That's how a
+      spacecraft subsystem on a CANopen bus would look; see
+      [CANopen for Spacecraft](references/CANopen_for_spacecraft.md), a guide
+      to ECSS-E-ST-50-15C.
+  - **Work:** an object dictionary made in CANopenEditor (`OD.c` and `OD.h`),
+    mapping the coupler's TxPDO1 to an RPDO and the outputs to a TPDO; a CAN
+    driver from the CANopenNode_STM32 port (check that it supports the F7's
+    bxCAN); interrupt-driven receive; and a regular processing call from
+    `canOpenTask`. Roughly 1 to 2 days.
+  - **Unchanged:** `app/src/io_state.c` and `linkTask`, which don't depend on
+    which master is used.
+  - **Check:** flash use against the current master, and Apache-2.0's notice
+    requirements in
+    [third-party-notices.md](licensing/third-party-notices.md).

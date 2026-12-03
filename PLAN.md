@@ -508,7 +508,7 @@ Slice 5.
 
   See [middleware_RTOS.md](documentation/middleware_RTOS.md) for stack sizes and
   priorities.
-- [ ] Add a minimal hand-written CANopen master in `canOpenTask`, reusing what
+- [x] Add a minimal hand-written CANopen master in `canOpenTask`, reusing what
       the smoke test proved: NMT start, a periodic SYNC, inputs from TxPDO1 and
       outputs on RxPDO1. This unit samples its inputs only at each SYNC, so
       SYNC must be fast enough, around 20 ms, not to miss a short press of the
@@ -542,6 +542,12 @@ Slice 5.
   set in `app/inc/link.h`. Before the direct cable, pick a Pi address that
   doesn't clash with the home network, where `10.1.1.1` is the router. Our
   image no longer matches CubeMX's, because the link is application code.
+- Dec 3: the CANopen master runs in `canOpenTask`, and `linkTask` sends
+  Status every 500 ms (and at once on an input change) and carries out Set
+  outputs, acknowledging every command. Tested over UDP from the laptop. The
+  two tasks share state through `app/src/io_state.c`, whose requests merge,
+  instead of queues. Still to do: the threads item's `defaultTask` tidy-up,
+  a check that pressing the push button shows up, and the Python daemon.
 
 ## Slice 3 (week of Dec 7): Secure Link and Link Attacks
 
@@ -743,10 +749,13 @@ done early:
 - Static analysis in CI (cppcheck or clang-tidy).
 - Hardware-in-the-loop tests beyond the attack demos, and fault injection for a
   dropped link or lost module.
+- Replacing the hand-written CANopen master with CANopenNode, after the
+  project. See [Extensions](TODO.md#extensions-after-the-project).
 
 If slices run late, cut Slice 5 first (the module's I/O still works; only its
-fault reporting is lost), then Slice 7 (images are loaded with the J-Link), then Slice 8 (the software
-test key stays, and the threat model states it), then Slice 6.
+fault reporting is lost), then Slice 7 (images are loaded with the J-Link),
+then Slice 8 (the software test key stays, and the threat model states it),
+then Slice 6.
 
 ## Security demos
 

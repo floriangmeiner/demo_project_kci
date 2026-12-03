@@ -77,7 +77,7 @@ Things to remember:
                       v
 Ethernet <--> EthIf <--> tcpip_thread <--> linkTask
                                               ^
-                                              | queues
+                                              | io_state
                                               v
                                  CAN <--> canOpenTask
 
@@ -100,13 +100,15 @@ What each one does:
   then exits or idles. Exiting returns its stack to the heap. For now it blinks
   LD1 at 1 Hz as a heartbeat, which also shows the scheduler is running. See
   [Heartbeat](peripheral_GPIO.md#heartbeat).
-- **`canOpenTask`:** polls the module's inputs over SDO, watches its heartbeat,
-  and applies output commands. For now it idles. Debug builds can run the
-  read-only ATECC608 probe (`ATECC_PROBE=1`) and then the CAN smoke test
-  (`CAN_SMOKE=1`, `app/src/can_smoke.c`) in it. See [Smoke
-  test](peripheral_CAN.md#smoke-test).
-- **`linkTask`:** owns the UDP socket and session keys, runs the handshake,
-  encrypts telemetry and decrypts commands.
+- **`canOpenTask`:** runs the CANopen master (`app/src/canopen_master.c`):
+  every 20 ms it sends the module's outputs and a SYNC, and takes its inputs.
+  See [CANopen master](peripheral_CAN.md#canopen-master). Debug builds can
+  first run the read-only ATECC608 probe (`ATECC_PROBE=1`), or the CAN smoke
+  test instead of the master (`CAN_SMOKE=1`).
+- **`linkTask`:** owns the UDP socket (`app/src/link.c`). It sends Status and
+  carries out commands, as in [link_protocol.md](link_protocol.md). From
+  Slice 3 it also owns the session keys, runs the handshake, encrypts
+  telemetry and decrypts commands.
 
 Why these stack sizes:
 
@@ -155,7 +157,11 @@ change them:
   return. Interrupts that call FreeRTOS `FromISR` functions need priority 5 or
   higher in number.
 - **Between threads:** `canOpenTask` and `linkTask` only share data through
-  queues, one for input state and one for output commands.
+  `app/src/io_state.c`, each access in a short critical section. It holds the
+  latest inputs and outputs, and the pending output requests. Requests merge
+  rather than queue: each sets the outputs in its mask and leaves the others
+  alone, so applying them together gives the same result as one by one, and
+  the buffer can't fill up. A queue would add nothing for state like this.
 
 Why `linkTask` is separate from `defaultTask`:
 
