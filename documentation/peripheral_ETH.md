@@ -25,6 +25,8 @@ It uses UDP port 5005 on both ends, and the ground station's address is set in
   valid telecommand (`LINK_GS_TIMEOUT_MS`), `linkTask` logs the ground
   station as lost, and as found again at the next one. It does nothing else
   yet.
+- It logs to SystemView's Terminal window; see [Messages the firmware
+  logs](tracing_systemview.md#messages-the-firmware-logs).
 - It waits with `select()`, so lwIP's `LWIP_SO_RCVTIMEO` can stay off.
 - It waits until `MX_LWIP_Init()` in `defaultTask` has brought the interface
   up before opening its socket.

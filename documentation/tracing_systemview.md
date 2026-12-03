@@ -168,9 +168,48 @@ LOG_ERROR("Bad tag on frame %u", frame);
 - **At most 16 arguments, and don't use `%%`:** SystemView counts every `%` as
   an argument.
 
-The firmware logs two messages today:
-- `Boot complete: scheduler and network running`, once, from `defaultTask`;
-- a status line every 10 s with the uptime, free heap and lowest free heap.
+### Where messages appear
+
+Messages appear in the **Terminal** window (**View → Terminal** if it isn't
+open), and with their timestamps among the other events in the **Events**
+window. Warnings and errors are marked as such, and both windows can be
+filtered to show only them.
+
+A message exists only if SystemView is recording when it's logged. To catch
+an event, such as the ground station being found, click **Start Recording**
+first, then cause the event.
+
+### Messages the firmware logs
+
+All are in the normal build; `FW_SYSVIEW=0` removes them. Each starts with
+the part of the firmware it comes from.
+
+| Message | Level | When |
+| ------- | ----- | ---- |
+| `Boot complete: scheduler and network running` | Message | Once, from `defaultTask` |
+| `Status: up N s, free heap N bytes, lowest N bytes` | Message | Every 10 s, from `trace.c` |
+| `CANopen: master started, node 4, cycle 20 ms` | Message | Once, when `canOpenTask` starts |
+| `CANopen: CAN1 failed to start` | Error | CAN1 wouldn't start; the master stops |
+| `CANopen: module online, inputs 0xNN` | Message | The first inputs from the module, at start or after it was offline |
+| `CANopen: module booted; starting it` | Warning | The module sent its boot-up message, so the master sends NMT start again |
+| `CANopen: EMCY xx xx, error register xx` | Warning | The module sent an emergency message |
+| `CANopen: module offline, no inputs for 200 ms` | Warning | No inputs from the module for 200 ms |
+| `Link: UDP port 5005, ground station a.b.c.d` | Message | Once, when the link's socket is open |
+| `Link: bind to port 5005 failed`, `Link: no socket` | Error | The socket couldn't be opened; retried every second |
+| `Link: ground station found` | Message | The first valid TC, at start or after the ground station was lost |
+| `Link: ground station lost, no valid TC for 3000 ms` | Warning | No valid TC, Keep-alives included, for 3000 ms |
+| `Link: set outputs mask 0xNN value 0xNN, seq N` | Message | Each accepted Set outputs |
+| `Link: rejected TC APID 0xNNN seq N, result N` | Warning | Each rejected TC; the result is the one in the acknowledgement |
+| `Link: dropped a malformed datagram of N bytes` | Warning | A datagram failed receive checks 2 to 5 |
+| `Link: dropped datagram N from another address` | Warning | A datagram not from the ground station's address |
+| `Link: send failed` | Warning | lwIP refused a packet |
+
+The CAN smoke test (`CAN_SMOKE=1`) and the ATECC608 probe (`ATECC_PROBE=1`)
+also log their results as messages when they're built in.
+
+A valid Keep-alive logs nothing, so a working link is quiet: with the daemon
+running, expect `ground station found` once, then only the 10 s status lines
+and one line per command.
 
 ## Plotting values
 

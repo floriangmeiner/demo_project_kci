@@ -72,6 +72,11 @@ command acknowledgement. Then, from another terminal:
 `on`, `off` and `set` wait up to 1 s for the STM32's acknowledgement, and exit
 with status 1 if it rejects the command or doesn't answer.
 
+The STM32 logs its side, such as `Link: ground station found` and each
+command it carries out, to SystemView's Terminal window while SystemView is
+recording. See [Messages the firmware
+logs](../documentation/tracing_systemview.md#messages-the-firmware-logs).
+
 The STM32's address and the port default to the values in `app/inc/link.h`.
 `daemon --stm32 <address>` overrides the address.
 

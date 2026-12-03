@@ -185,7 +185,9 @@ It's the minimal master Slice 2 needs, polled with no CAN interrupts:
   coupler powered up late or restarted is picked up without resetting the
   STM32.
 - **Online or offline:** the coupler counts as offline after 200 ms without
-  inputs. This is logged only; reporting it in telemetry is Slice 5.
+  inputs. This is logged only; reporting it in telemetry is Slice 5. See
+  [Messages the firmware logs](tracing_systemview.md#messages-the-firmware-logs)
+  for what the master logs.
 - **Filter:** CAN1's filter bank 0 accepts only `0x184`, `0x704` (boot-up)
   and `0x084` (EMCY), so other traffic can't fill the 3-frame receive FIFO.
 - **No acknowledging node:** frames left in the transmit mailboxes are
