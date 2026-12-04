@@ -1,0 +1,534 @@
+# Link Security
+
+How the STM32 and the ground station set up an authenticated, encrypted
+session, and how every packet after that is protected. This extends
+[link_protocol.md](link_protocol.md), which defines the unencrypted packets.
+
+## Status
+
+Design agreed Dec 4, 2026, for Slice 3; see [Decisions](#decisions). Nothing
+here is implemented yet.
+
+## Goals
+
+From the [threat model](system_threat_model.md):
+
+| Requirement | How this design meets it |
+| ----------- | ------------------------ |
+| R6: mutually authenticated handshake with ephemeral keys | Ephemeral X25519, with each side signing the handshake using a pinned long-term key |
+| R7: AEAD on every frame, never reusing a nonce under one key | ChaCha20-Poly1305 (RFC 8439) on every packet after the handshake, with a nonce built from a 64-bit sequence number and a separate key in each direction |
+| R8: sequence numbers with replay protection, both directions | Each receiver accepts only a sequence number higher than the last one it accepted in this session |
+| R9: keys from a health-checked hardware RNG | Ephemeral keys come from the STM32's RNG; an RNG error stops the handshake |
+| R13: log security events | Counters for bad tags, replays and failed handshakes, sent in Status |
+
+Out of scope, as in the threat model: denial of service on the link. An
+attacker on the link can always stop the session; this design makes sure they
+can't read it, change it, or take it over.
+
+## Summary
+
+```text
+Ground station                                          STM32
+(initiator)                                             (responder)
+
+Hello        suite, ground's ephemeral X25519 key  -->
+                                                        new ephemeral key
+                                                        shared secret
+                                                        sign transcript
+             <--  STM32's ephemeral key, signature,     Hello reply
+                  Finished MAC
+check signature and MAC
+sign transcript
+Finish       signature, Finished MAC               -->
+                                                        check both
+                                                        session starts
+
+Status, acks <-- ChaCha20-Poly1305, own key, own sequence numbers
+Commands     --> ChaCha20-Poly1305, own key, own sequence numbers
+```
+
+Three messages, then every packet is encrypted and authenticated. A session
+lasts until either end loses the other, and the next connection runs a new
+handshake with new ephemeral keys. [Sequence of events](#sequence-of-events)
+shows the timing, including restarts, lost packets and attacks.
+
+## Keys
+
+| Key | Type | Private half lives | Public half lives | Slice |
+| --- | ---- | ------------------ | ----------------- | ----- |
+| Device identity, test | Ed25519 | Built into debug firmware | Ground station | 3 |
+| Device identity | ECDSA P-256 | ATECC608B slot, can't be read out | Ground station | 8 |
+| Ground station identity | Ed25519 | Ground station host, file permissions only | Built into firmware | 3 |
+| Ephemeral key, each side | X25519 | RAM, wiped after the shared secret is computed | Sent in the handshake | 3 |
+| Traffic keys | ChaCha20-Poly1305, one per direction | RAM on both ends, wiped when the session ends | Never public | 3 |
+
+- **Pinned, not certified.** Each end knows the other's one public key at
+  build or start time. There are no certificates, because there is one
+  device and one ground station.
+- **The test key stays out of release builds.** The device's Ed25519 test key
+  is only built in when a debug switch is on, like `ATECC_PROBE`. A release
+  build without the ATECC608 path has no device key and can't handshake.
+- **Key files stay out of git.** A script generates the test keys into a
+  directory that `.gitignore` excludes, and a generated header carries them
+  into the firmware. CI generates throwaway keys of its own.
+- The memory and lifetime of each key are in
+  [system_memory.md](system_memory.md).
+
+## Handshake
+
+The ground station starts the handshake, as a ground station starts contact
+at the beginning of a pass. The handshake packets are CCSDS Space Packets like
+the others, sent in the clear: they carry only public keys, signatures and
+MACs.
+
+| APID | Name | Type | Direction | Packet size |
+| ---- | ---- | ---- | --------- | ----------- |
+| `0x030` | Hello | TC | Ground to STM32 | 39 bytes |
+| `0x031` | Hello reply | TM | STM32 to ground | 139 bytes |
+| `0x032` | Finish | TC | Ground to STM32 | 102 bytes |
+
+### 0x030 Hello
+
+| Offset | Size | Field | Value |
+| ------ | ---- | ----- | ----- |
+| 0 | 6 | Primary header | |
+| 6 | 1 | Suite | `1`: X25519, Ed25519 ground signature, HKDF-SHA-512, ChaCha20-Poly1305 |
+| 7 | 32 | Ground ephemeral key | X25519 public key |
+
+### 0x031 Hello reply
+
+| Offset | Size | Field | Value |
+| ------ | ---- | ----- | ----- |
+| 0 | 6 | Primary header | |
+| 6 | 4 | Secondary header | Uptime, as in every TM |
+| 10 | 1 | Device signature algorithm | `1`: Ed25519 (Slice 3). `2`: ECDSA P-256 (Slice 8) |
+| 11 | 32 | STM32 ephemeral key | X25519 public key |
+| 43 | 64 | Device signature | Over `TH2`; see [Key schedule](#key-schedule) |
+| 107 | 32 | Device Finished MAC | |
+
+An ECDSA P-256 signature, as `r` then `s`, is also 64 bytes, so Slice 8
+changes the algorithm byte and not the layout.
+
+### 0x032 Finish
+
+| Offset | Size | Field | Value |
+| ------ | ---- | ----- | ----- |
+| 0 | 6 | Primary header | |
+| 6 | 64 | Ground signature | Ed25519, over `TH3` |
+| 70 | 32 | Ground Finished MAC | |
+
+### Key schedule
+
+`||` is concatenation. `H` is SHA-512. `HMAC` is HMAC-SHA-512, and `Expand` is
+HKDF-Expand with SHA-512 (RFC 5869). The context string `C` is the ASCII bytes
+of `kepler-link v1`, with no terminator.
+
+```text
+TH2       = H(C || Hello || Hello reply up to its ephemeral key)
+TH3       = H(C || Hello || whole Hello reply)
+
+shared    = X25519(own ephemeral secret, other side's ephemeral public key)
+PRK       = HMAC(key = TH2, message = shared)            (HKDF-Extract)
+
+dev_fin   = Expand(PRK, "device finished", 32)
+gnd_fin   = Expand(PRK, "ground finished", 32)
+tm_key    = Expand(PRK, "tm key" || TH3, 32)
+tc_key    = Expand(PRK, "tc key" || TH3, 32)
+
+Device signature    = Sign(device key, "device signature" || TH2)
+Device Finished MAC = first 32 bytes of HMAC(dev_fin, TH2)
+Ground signature    = Sign(ground key, "ground signature" || TH3)
+Ground Finished MAC = first 32 bytes of HMAC(gnd_fin, TH3)
+```
+
+Whole packets go into the transcript, headers included, so a change to any
+byte of the handshake, the Suite byte included, breaks both signatures.
+
+### What each side does
+
+**STM32, on a Hello:**
+
+1. Checks 1 to 5 of [Receiving a packet](link_protocol.md#receiving-a-packet),
+   then the Data length and the Suite. Discards the Hello if any fails.
+2. Ignores the Hello if it processed one in the last 500 ms. Each Hello costs
+   it a key generation, a key exchange and a signature, so this limits what
+   a flood of them can cost.
+3. Draws 32 bytes from the RNG for its ephemeral secret. On an RNG error it
+   stops, counts a failed handshake and sends nothing.
+4. Computes `shared`, and discards the Hello if `shared` is all zeros, which
+   means the ground's key was a low-order point (RFC 7748, section 6.1).
+   Wipes its ephemeral secret.
+5. Derives the keys, signs, sends the Hello reply, and keeps the result as a
+   pending handshake. A new Hello replaces a pending one.
+
+**Ground station, on a Hello reply:** checks that it matches the Hello it
+sent last, then checks the MAC and the device signature. If both pass, it
+sends Finish and starts the session. If either fails, it counts a failed
+handshake and sends a new Hello after a short delay.
+
+**STM32, on a Finish:** checks the MAC and the ground signature against the
+pending handshake. If both pass, the pending handshake becomes the session,
+replacing any current one. If either fails, it discards the pending handshake
+and counts a failed handshake. It doesn't acknowledge a Finish either way.
+The first Status under the new keys tells the ground station the session is
+up.
+
+The STM32 keeps its current session while a new handshake is pending, and
+replaces it only once Finish checks out. Otherwise anyone could end a working
+session by sending a Hello.
+
+## Secured packets
+
+After the handshake, every packet except the three handshake packets is
+secured. Its primary header stays readable, as CCSDS SDLS does, so the
+packet can still be routed and counted, but it's authenticated.
+
+```text
++----------------+------------------+------------------------+-----------+
+| Primary header | Security header  | Encrypted:             | Tag       |
+| 6 bytes        | 8 bytes          | secondary header (TM)  | 16 bytes  |
+| in the clear   | sequence number  | and user data          |           |
++----------------+------------------+------------------------+-----------+
+|<----- associated data ----------->|
+```
+
+- **Data length** counts everything after the primary header, as before. A
+  secured Status is 6 + 8 + 10 + 16 = 40 bytes.
+- **Sequence number:** 64 bits, big-endian. Each sender keeps one per session,
+  starting at 0 and adding 1 for every secured packet it sends, of any APID.
+  A sender ends the session rather than send number 2^64 - 1, which at two
+  packets a second would take far longer than the hardware will last.
+- **Nonce:** 4 zero bytes, then the sequence number: 12 bytes, as RFC 8439
+  needs. Each direction has its own key, so the two ends can use the same
+  sequence numbers without sharing a nonce.
+- **The 14-bit sequence count stays** in the primary header and keeps its job
+  of spotting lost packets and matching acknowledgements.
+
+### Receiving a secured packet
+
+After checks 1 to 5 of [Receiving a
+packet](link_protocol.md#receiving-a-packet), the receiver:
+
+1. Discards the packet if there's no session, or if it's too short to hold a
+   security header and a tag.
+2. Checks the tag with the receive key, and discards the packet and counts a
+   bad tag if it fails.
+3. Discards the packet and counts a replay if its sequence number isn't
+   higher than the last one accepted in this session. Then it records the new
+   number.
+4. Carries on with checks 6 to 8 on the decrypted packet, as in Slice 2.
+
+The tag is checked before the sequence number, so only authenticated packets
+can raise the replay counter. A forged packet with an old number counts as a
+bad tag.
+
+Accepting only a higher number drops packets that arrive out of order. UDP
+over one cable or one Wi-Fi hop rarely reorders, and a dropped command is sent
+again when its acknowledgement doesn't arrive. A window of recent numbers, as
+IPsec and DTLS use, can come later if reordering shows up.
+
+An unencrypted Set outputs or Keep-alive is discarded without an
+acknowledgement, with or without a session, so an attacker can't bypass the
+encryption by sending a plain command.
+
+## Session lifetime
+
+- **The STM32 boots with no session** and sends nothing but Hello replies
+  until a handshake completes. Status and acknowledgements need a session.
+- **The ground station sends a Hello** when it starts, and again every 2 s
+  until a session is up.
+- **The STM32 ends the session** when the ground station is lost, after
+  `LINK_GS_TIMEOUT_MS` (3000 ms) without a valid TC. It wipes the keys and
+  stops sending Status.
+- **The ground station ends the session** when the STM32 is lost, after
+  `STM32_TIMEOUT_S` (1.5 s) without a valid Status, and starts a new
+  handshake.
+- **Either end restarting** loses its keys, so the other end loses contact and
+  the two run a new handshake.
+
+So each contact gets fresh keys, and keys live for minutes or hours, not the
+life of the device.
+
+## Sequence of events
+
+Time runs down the page. In every diagram:
+
+```text
+----->   handshake packet, unencrypted
+=====>   secured packet: encrypted and authenticated
+  x      packet lost, or discarded by the receiver
+```
+
+### A contact, from boot to loss
+
+```text
+         Ground station                             STM32
+         --------------                             -----
+                                                    boots: no session,
+                                                    sends nothing
+
+t0       daemon starts
+         new ephemeral key
+         Hello                --- Hello -------->   suite and length OK
+                                                    new ephemeral key (RNG)
+                                                    shared secret, keys
+                                                    signs TH2
+                              <-- Hello reply ---   handshake pending
+         shared secret, keys
+         checks MAC and
+         device signature
+         signs TH3
+         session starts       --- Finish ------->   checks MAC and ground
+                                                    signature
+                                                    session starts
+
+t0 +     first secured Status <== Status #0 =====   next 500 ms tick
+< 0.5 s  confirms the session
+
+         every 1 s            == Keep-alive ====>   valid TC: not acked
+         every 500 ms         <== Status ========
+         kepler-ground on 1   == Set outputs ===>   applies it
+                              <== Command ack ===
+
+t1       daemon stops         (nothing more)
+t1 + 3 s                                            no valid TC for 3 s:
+                                                    ground station lost,
+                                                    ends the session,
+                                                    wipes keys, no Status
+```
+
+The next time the daemon starts, it runs the same handshake again, with new
+ephemeral keys and new traffic keys.
+
+### The STM32 restarts
+
+```text
+         Ground station                             STM32
+         --------------                             -----
+         session running      <== Status ========
+                                                    resets: keys lost
+         Keep-alive           == Keep-alive =x==>   no session: discarded
+t2       last Status
+t2 + 1.5 s
+         STM32 lost
+         ends the session,
+         wipes keys
+         Hello                --- Hello -------->   new handshake, as above
+```
+
+### A handshake packet is lost
+
+```text
+         Ground station                             STM32
+         --------------                             -----
+         Hello                --- Hello -------->
+                              <-- Hello reply x--   handshake pending
+t3 + 2 s no reply:
+         new Hello            --- Hello -------->   replaces the pending one
+                              <-- Hello reply ---
+         Finish               --- Finish ------->   session starts
+```
+
+A lost Finish ends the same way: the ground station gets no Status under the
+new keys, loses the STM32 after 1.5 s, and starts again.
+
+### A stray Hello during a session
+
+```text
+         Ground station          Attacker           STM32
+         --------------          --------           -----
+         session running      <== Status ========
+                                 Hello ---------->  handshake pending,
+                                                    session unchanged
+                                       <---------   Hello reply
+         no Hello sent:       <-- Hello reply ---
+         ignored
+                              <== Status ========   still the old keys
+```
+
+The attacker can't send a valid Finish without the ground station's private
+key, so the pending handshake never replaces the session.
+
+### A man in the middle swaps the keys
+
+```text
+         Ground station          Attacker           STM32
+         --------------          --------           -----
+         Hello, key eG    --->   replaces eG
+                                 with eA   ------>  signs TH2 over
+                                                    eA and eS
+                                 replaces eS <----  Hello reply
+         Hello reply      <---   with eB
+         TH2 over eG and eB:
+         device signature
+         fails
+         failed handshake +1,
+         no Finish
+t4 + 2 s new Hello
+```
+
+The attacker can make each side compute a shared secret with itself, but
+can't re-sign the transcript, so no session is set up. The STM32's pending
+handshake is never finished.
+
+## Counters
+
+The STM32 adds three 16-bit counters to Status, each counting since boot and
+stopping at 65535: bad tags, replays and failed handshakes. `kepler-ground
+watch` shows them, and marks a line when one goes up. The ground station keeps
+the same counters for what it receives. The new Status layout goes in
+[link_protocol.md](link_protocol.md) with the code.
+
+## Handling secrets
+
+- Never log keys, ephemeral secrets, the shared secret, `PRK`, nonces or MACs.
+  Log events and counters only.
+- Wipe each secret with `crypto_wipe` as soon as it's no longer needed: the
+  ephemeral secret after `shared`, `shared` and `PRK` after the keys are
+  derived, the traffic keys when the session ends.
+- Keep the session state in a static structure owned by `linkTask`, not on its
+  stack, so it can be wiped in one place and placed in DTCM later.
+- Compare MACs with `crypto_verify32`, which takes the same time whatever the
+  bytes.
+
+## Background: SIGMA
+
+The handshake follows SIGMA, a family of authenticated key exchanges that
+Hugo Krawczyk published in 2003. IKEv2, the IPsec key exchange, is built on
+it, and the TLS 1.3 handshake has the same shape.
+
+### The problem it solves
+
+A plain Diffie-Hellman exchange, X25519 here, gives both sides a shared
+secret, but doesn't tell either side who is on the other end. A man in the
+middle can run one exchange with each side and pass traffic between them.
+SIGMA, short for "SIGn-and-MAc", adds two things:
+
+- **Sign:** each side signs both ephemeral public keys with its long-term
+  identity key. If an attacker swaps a key, the signature no longer matches.
+- **MAC:** each side also sends a MAC of its identity, under a key derived
+  from the new shared secret. That proves it computed the secret, and binds
+  "who I am" to "this session". Without it, an attacker can get a session
+  accepted as belonging to the wrong identity, which is called an identity
+  misbinding attack.
+
+### SIGMA-I's three messages
+
+`g^x` and `g^y` are the two ephemeral public keys, and `Enc` is encryption
+under a key derived from the shared secret.
+
+```text
+Initiator (I)                                   Responder (R)
+
+g^x                       ------------------>
+
+                          <------------------   g^y,
+                                                Enc( ID_R, Sig_R(g^x, g^y),
+                                                     MAC(ID_R) )
+
+Enc( ID_I, Sig_I(g^y, g^x),
+     MAC(ID_I) )          ------------------>
+```
+
+### The variants
+
+They differ in whose identity is hidden from someone watching the link:
+
+| Variant | Identity protection |
+| ------- | ------------------- |
+| Basic SIGMA | None: identities are sent in the clear |
+| SIGMA-I | Both identities are encrypted. The initiator's is safe even from an active attacker, because it's sent only after the responder has proved who it is. The responder's is protected from passive eavesdroppers only. |
+| SIGMA-R | The reverse: the responder's identity gets the stronger protection |
+
+### What this design takes from it
+
+- **Kept:** the three-message flow, a signature over both ephemeral keys from
+  each side, and a Finished MAC under a key derived from the shared secret.
+- **Left out:** identity encryption, the "-I" part, and identities in the
+  messages at all. Each end has one pinned public key for the other, so
+  there's nothing to hide and no other identity to misbind to.
+- **From TLS 1.3:** the signatures and MACs cover a hash of the whole
+  transcript so far, not only the two keys or an identity. Any change to any
+  handshake byte breaks them, and the MAC still proves both ends derived the
+  same key.
+
+## Why this design
+
+- **SIGMA's sign-and-MAC structure, without identity hiding.** See
+  [Background: SIGMA](#background-sigma). Signing both ephemeral keys stops a
+  man in the middle from swapping them, and the identities are fixed and
+  public, so hiding them would only make the handshake harder to read and to
+  test.
+- **Signatures rather than Noise.** A Noise pattern such as `KK` would also
+  fit, but it authenticates with Diffie-Hellman between static keys. The
+  device key from Slice 8 is an ATECC608 P-256 signing key, which can't take
+  part in an X25519 exchange, so signatures keep one design for both slices.
+- **Separate keys per direction**, so the two ends can count sequence numbers
+  independently without ever sharing a nonce.
+- **SHA-512 throughout**, because Ed25519 already needs it and Monocypher
+  provides SHA-512, HMAC and HKDF in the same optional file.
+
+## Slice 8 changes
+
+- The device signs with the ATECC608: ECDSA P-256 over SHA-256 of `"device
+  signature" || TH2`, with the hash computed on the chip. The Hello reply's
+  algorithm byte becomes `2`, and the ground station checks it against the
+  device's P-256 public key.
+- The software test key and its debug switch go away from that build.
+- Nothing else in the handshake or the secured packets changes.
+
+## Libraries
+
+| End | Library | Gives |
+| --- | ------- | ----- |
+| STM32 | Monocypher 4.0.2, `monocypher.c` | X25519, ChaCha20-Poly1305 (`crypto_aead_init_ietf`), `crypto_wipe`, `crypto_verify32` |
+| STM32 | Monocypher 4.0.2, `optional/monocypher-ed25519.c` | Ed25519 with SHA-512 (RFC 8032), SHA-512, HMAC-SHA-512, HKDF-SHA-512 |
+| Ground station | `cryptography` (Python) | X25519, Ed25519, ChaCha20-Poly1305, HMAC and HKDF with SHA-512, and ECDSA P-256 for Slice 8 |
+
+Monocypher's own `crypto_eddsa_*` functions use BLAKE2b, not SHA-512, so they
+don't match RFC 8032 Ed25519. The STM32 must use the `crypto_ed25519_*`
+functions from the optional file. The Slice 4 bootloader uses the same ones.
+
+## Testing
+
+- **Published vectors** for each primitive on the PC: RFC 7748 (X25519), RFC
+  8032 (Ed25519), RFC 8439 (ChaCha20-Poly1305) and RFC 5869-style HKDF
+  vectors for SHA-512.
+- **Shared handshake vectors** in `tests/vectors/`, like the packet vectors:
+  fixed ephemeral secrets and identity keys, with the expected Hello, Hello
+  reply, Finish, traffic keys and one secured packet each way. Ed25519
+  signatures are deterministic, so these are fixed bytes, and the C and
+  Python sides must both reproduce them.
+- **Negative tests:** a bit flipped in each handshake field, a swapped
+  ephemeral key, a replayed Finish, a replayed and a reordered secured
+  packet, an unencrypted command, an RNG error.
+- **Nonces never repeat:** the sender's sequence number only goes up, and the
+  session ends before it could wrap.
+
+## Decisions
+
+Agreed on Dec 4:
+
+1. **The STM32 ends the session when the ground station is lost** (3 s
+   without a valid TC), so it stops sending Status until a new handshake.
+   Keeping the session until a new one replaces it was the alternative.
+2. **`cryptography` is the ground station's first runtime dependency.**
+   PyNaCl is smaller but has no P-256, which Slice 8 needs.
+3. **Monocypher 4.0.2 is a git submodule** at
+   `vendors/loupvaillant/monocypher`, like Unity. It's dual-licensed CC0 or
+   BSD-2-Clause.
+4. **Test keys are generated by a script into a git-ignored `keys/`
+   directory**, with the ground station's private key there too until the Pi
+   is set up.
+
+## References
+
+- H. Krawczyk, "SIGMA: the 'SIGn-and-MAc' Approach to Authenticated
+  Diffie-Hellman and its Use in the IKE Protocols", CRYPTO 2003.
+- RFC 7748, Elliptic Curves for Security (X25519).
+- RFC 8032, Edwards-Curve Digital Signature Algorithm (Ed25519).
+- RFC 8439, ChaCha20 and Poly1305 for IETF Protocols.
+- RFC 5869, HMAC-based Extract-and-Expand Key Derivation Function (HKDF).
+- RFC 8446, TLS 1.3, for the transcript hash and Finished MAC pattern.
+- CCSDS 355.0-B, Space Data Link Security Protocol.
+- [Monocypher manual](https://monocypher.org/manual/).

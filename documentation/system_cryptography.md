@@ -94,4 +94,5 @@ Running:   Every packet is encrypted and tagged (ChaCha20-Poly1305)
 
 The signatures are what stop a man-in-the-middle attack. An attacker who swaps
 the temporary keys in transit changes what was signed, so the check fails and no
-session is set up.
+session is set up. The handshake's messages, and the SIGMA pattern it follows,
+are in [link_security.md](link_security.md).

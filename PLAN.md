@@ -589,11 +589,17 @@ Slice 5.
 **Done when:** replay, bit-flip and man-in-the-middle attacks fail visibly, and
 Wireshark shows only ciphertext. Record clips.
 
-- [ ] Implement the handshake, following a published signed-ephemeral pattern
-      (SIGMA-I, the approach behind the TLS 1.3 handshake): ephemeral X25519 key
-      exchange, with each side signing to prove its identity using
-      pre-provisioned keys. Then ChaCha20-Poly1305 with sequence numbers for
-      replay protection.
+- [x] Design the handshake and secured packets. Agreed Dec 4; see
+      [link_security.md](documentation/link_security.md).
+- [ ] Add Monocypher 4.0.2 as a submodule, and the script that generates the
+      test keys into the git-ignored `keys/` directory.
+- [ ] Implement the handshake, following SIGMA's sign-and-MAC pattern, which
+      TLS 1.3 and IKEv2 also follow: ephemeral X25519 key exchange, with each
+      side signing the transcript with its pinned key and sending a Finished
+      MAC. SIGMA-I's identity hiding is left out, because both identities are
+      fixed; see [Background:
+      SIGMA](documentation/link_security.md#background-sigma). Then
+      ChaCha20-Poly1305 with 64-bit sequence numbers for replay protection.
 - [ ] Use the hardware RNG for keys and check its error flags. Derive each AEAD
       nonce from the sequence number and never repeat one.
 - [ ] Put device identity signing behind a small interface, and use a software

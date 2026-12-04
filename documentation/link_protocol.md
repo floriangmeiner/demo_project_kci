@@ -334,7 +334,9 @@ ms, for the Set outputs above, Result 0.
 
 ## Security (Slice 3)
 
-Not part of this version; recorded here so the format leaves room for it.
+Not part of this version; recorded here so the format leaves room for it. The
+design, agreed Dec 4, is in [link_security.md](link_security.md): the
+handshake, the secured packet layout, and why the handshake follows SIGMA.
 
 - The plan is to follow CCSDS SDLS (Space Data Link Security, CCSDS 355.0-B)
   in spirit: the primary header stays readable and is authenticated as
