@@ -188,6 +188,7 @@ the part of the firmware it comes from.
 | ------- | ----- | ---- |
 | `Boot complete: scheduler and network running` | Message | Once, from `defaultTask` |
 | `Status: up N s, free heap N bytes, lowest N bytes` | Message | Every 10 s, from `trace.c` |
+| `Stack: <task> lowest free N words` | Message | Every 60 s, one line per task, from `trace.c`: the least free stack the task has had since boot |
 | `CANopen: master started, node 4, cycle 20 ms` | Message | Once, when `canOpenTask` starts |
 | `CANopen: CAN1 failed to start` | Error | CAN1 wouldn't start; the master stops |
 | `CANopen: module online, inputs 0xNN` | Message | The first inputs from the module, at start or after it was offline |

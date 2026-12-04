@@ -500,8 +500,12 @@ boot state (from Slice 4), and the blue button is kept for the bootloader. This
 was decided on Dec 3, and moved the module's inputs and outputs here from
 Slice 5.
 
-- [ ] Write the application threads, connected by queues. CubeMX generates their
-      creation code:
+- [x] Write the application threads. CubeMX generates their creation code.
+      They share the module's state through `app/src/io_state.c` rather than
+      queues; see [middleware_RTOS.md](documentation/middleware_RTOS.md).
+      Stacks measured on Dec 3 from the high-water marks `trace.c` logs every
+      60 s: every thread has at least 50% free, so no sizes changed.
+      `linkTask` is measured again once Slice 3's handshake runs.
   - `defaultTask`: starts lwIP and the other threads, then exits or idles.
   - `canOpenTask`: reads the module's inputs and applies output commands,
     over CANopen.

@@ -32,6 +32,11 @@ extern const SEGGER_SYSVIEW_OS_API SYSVIEW_X_OS_TraceAPI;
 /* How often trace_periodic() logs a status line */
 #define TRACE_STATUS_PERIOD_MS 10000u
 
+/* How often it logs each task's lowest free stack, and how many tasks it
+ * can report. Ours, lwIP's and FreeRTOS's own come to 8 or so. */
+#define TRACE_STACK_PERIOD_MS  60000u
+#define TRACE_MAX_TASKS        16u
+
 /* Plotted values. SystemView reads them through these IDs. */
 enum
 {
@@ -127,9 +132,38 @@ static void sample(U32 id, U32 *value)
   SEGGER_SYSVIEW_SampleData(&s);
 }
 
+/*
+ * Logs the lowest free stack each task has had since boot (its stack
+ * high-water mark), one line per task. The stack sizes in
+ * documentation/middleware_RTOS.md are checked against these.
+ *
+ * uxTaskGetSystemState() needs configUSE_TRACE_FACILITY, which SystemView
+ * turns on, and suspends the scheduler while it walks the task lists: a few
+ * microseconds, once a minute.
+ */
+static void log_stacks(void)
+{
+  static TaskStatus_t tasks[TRACE_MAX_TASKS];
+  UBaseType_t n = uxTaskGetSystemState(tasks, TRACE_MAX_TASKS, NULL);
+
+  if (n == 0u)
+  {
+    LOG_WARN("Stack: more than %u tasks, none reported",
+             (unsigned)TRACE_MAX_TASKS);
+    return;
+  }
+  for (UBaseType_t i = 0u; i < n; i++)
+  {
+    /* %s is formatted on the board, which is fine once a minute */
+    LOG("Stack: %s lowest free %u words", tasks[i].pcTaskName,
+        (unsigned)tasks[i].usStackHighWaterMark);
+  }
+}
+
 void trace_periodic(void)
 {
   static TickType_t last_status;
+  static TickType_t last_stacks;
   TickType_t now = xTaskGetTickCount();
 
   free_heap = (U32)xPortGetFreeHeapSize();
@@ -143,6 +177,12 @@ void trace_periodic(void)
     LOG("Status: up %u s, free heap %u bytes, lowest %u bytes",
         (unsigned)(now / configTICK_RATE_HZ), (unsigned)free_heap,
         (unsigned)min_free_heap);
+  }
+
+  if ((now - last_stacks) >= pdMS_TO_TICKS(TRACE_STACK_PERIOD_MS))
+  {
+    last_stacks = now;
+    log_stacks();
   }
 }
 

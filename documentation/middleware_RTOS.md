@@ -5,9 +5,9 @@ How FreeRTOS threads are organized on the STM32F746G-DISCO.
 Application thread names and values are from the CubeMX project
 (`kepler_demo_stm32f746g-disco.ioc`), and the generated code matches them. All
 eight threads run on the board (SystemView, Nov 27), and the free heap was
-measured then. No stack size has been measured yet, so they're starting
-points, and the stack overflow and malloc-failed hooks haven't been
-triggered.
+measured then. Stack use was measured on Dec 3; see [Measuring
+stacks](#measuring-stacks). The stack overflow and malloc-failed hooks haven't
+been triggered.
 
 ## HAL time base
 
@@ -96,10 +96,13 @@ These are defined in the `.ioc`. One word is 4 bytes.
 
 What each one does:
 
-- **`defaultTask`:** calls `MX_LWIP_Init()`, starts the rest of the application,
-  then exits or idles. Exiting returns its stack to the heap. For now it blinks
-  LD1 at 1 Hz as a heartbeat, which also shows the scheduler is running. See
-  [Heartbeat](peripheral_GPIO.md#heartbeat).
+- **`defaultTask`:** calls `MX_LWIP_Init()`, prints the boot line on the
+  virtual COM port, then stays as the supervisor rather than exiting. Every
+  50 ms it drives LD1: 1 Hz while the Ethernet link is up, 10 Hz while it's
+  down; a steady LED means the scheduler or this task has stopped. See
+  [Heartbeat](peripheral_GPIO.md#heartbeat). Every 500 ms it also samples the
+  heap for SystemView, and `trace.c` logs a status line every 10 s and each
+  task's lowest free stack every 60 s.
 - **`canOpenTask`:** runs the CANopen master (`app/src/canopen_master.c`):
   every 20 ms it sends the module's outputs and a SYNC, and takes its inputs.
   See [CANopen master](peripheral_CAN.md#canopen-master). Debug builds can
@@ -113,8 +116,8 @@ What each one does:
 Why these stack sizes:
 
 - **`linkTask`:** handshake crypto (X25519 and signature checks) uses a lot of
-  stack, so it starts at 2048 words, to be measured.
-- **`canOpenTask`:** 512 words leaves room for HAL calls and queue handling.
+  stack, so it starts at 2048 words. Without crypto yet, it uses 208.
+- **`canOpenTask`:** 512 words leaves room for HAL calls. It uses 64.
 
 `canOpenTask` runs above `linkTask` so a slow handshake can't hold up CAN
 polling.
@@ -134,8 +137,8 @@ CubeMX unit problem.
 **These sizes are in bytes.** CMSIS-RTOS v2 reads `stack_size` in bytes, and
 `sys_arch.c` passes `TCPIP_THREAD_STACKSIZE` straight to it. `tcpip_thread` is
 now 4096 bytes, as recommended. `EthIf`'s `INTERFACE_THREAD_STACK_SIZE` was
-raised from 350 to 1024 bytes on Nov 26. Neither has been measured yet. Where to
-change them:
+raised from 350 to 1024 bytes on Nov 26. Both have plenty free; see [Measuring
+stacks](#measuring-stacks). Where to change them:
 
 - **`tcpip_thread`:** Pinout & Configuration > Middleware and Software Packs >
   LWIP > Configuration > Key Options > Infrastructure - Threading Options >
@@ -184,8 +187,9 @@ task control blocks, queues and lwIP's mailboxes. **Measured on Nov 27:**
 10,952 bytes, steady over 160 s, so nothing leaks. The calculation left out
 heap_4's overhead per allocation and the queues lwIP creates. SystemView plots
 both values; see [Plotting
-values](tracing_systemview.md#plotting-values). Measure again once the link
-and CANopen code run, since they'll allocate more.
+values](tracing_systemview.md#plotting-values). **Measured again on Dec 3**,
+with the link and CANopen code running: 10,664 bytes free, lowest also 10,664,
+steady over 190 s.
 
 The idle and timer task stacks aren't counted, because they're allocated
 statically.
@@ -258,10 +262,36 @@ in Slice 4.
 
 ## Measuring stacks
 
-Call `uxTaskGetStackHighWaterMark` for each thread after the handshake has run
-and traffic is flowing. It returns the smallest free stack seen so far, in
-words. Keep at least 20% free, and update the table above with the measured
-values.
+`trace.c` logs each thread's lowest free stack every 60 s, from
+`uxTaskGetSystemState`. That's the smallest free stack seen since boot, in
+words, so the latest line for a thread is the one that counts. Keep at least
+20% free.
+
+**Measured on Dec 3**, over 3 minutes with the ground station daemon running.
+The run included two lost and found cycles, Set outputs commands and CANopen
+traffic. The three readings, at 1, 2 and 3 minutes, were the same.
+
+| Thread         | Size (words) | Lowest free (words) | Used (words) | Free  |
+| -------------- | ------------ | ------------------- | ------------ | ----- |
+| `defaultTask`  | 1024         | 857                 | 167          | 84%   |
+| `canOpenTask`  | 512          | 448                 | 64           | 88%   |
+| `linkTask`     | 2048         | 1840                | 208          | 90%   |
+| `tcpip_thread` | 1024         | 924                 | 100          | 90%   |
+| `EthIf`        | 256          | 174                 | 82           | 68%   |
+| `EthLink`      | 256          | 128                 | 128          | 50%   |
+| `IDLE`         | 256          | 244                 | 12           | 95%   |
+| `Tmr Svc`      | 512          | 476                 | 36           | 93%   |
+
+`IDLE` and `Tmr Svc` sizes are `configMINIMAL_STACK_SIZE` and
+`configTIMER_TASK_STACK_DEPTH`.
+
+**Decision: no size changes for now.** Every thread has well over 20% free.
+
+- `linkTask` uses a tenth of its stack, but its size is for Slice 3's crypto.
+  Measure again once the handshake runs.
+- `defaultTask` and `canOpenTask` could shrink, to 512 and 256 words. The heap
+  has about 10 KB free, so the 3 KB that would save isn't needed yet.
+- `EthLink` is the tightest, at half free.
 
 ## CMSIS-RTOS Priority Numbers and Labels
 
