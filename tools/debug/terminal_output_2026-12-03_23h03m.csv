@@ -1,0 +1,56 @@
+Time,Context,Core,Message
+0.000 481 157,Idle,Core 0,Boot complete: scheduler and network running
+0.000 533 361,canOpenTask,Core 0,CANopen: master started, node 4, cycle 20 ms
+0.000 718 884,linkTask,Core 0,Link: UDP port 5005, ground station 10.1.1.214
+0.000 801 407,linkTask,Core 0,Link: send failed
+19.874 881 523,canOpenTask,Core 0,CANopen: module online, inputs 0x20
+19.874 881 523,linkTask,Core 0,Link: send failed
+19.874 881 523,linkTask,Core 0,Link: send failed
+28.107 133 755,defaultTask,Core 0,Status: up 20 s, free heap 10664 bytes, lowest 10664 bytes
+38.107 134 412,defaultTask,Core 0,Status: up 30 s, free heap 10664 bytes, lowest 10664 bytes
+48.107 131 213,defaultTask,Core 0,Status: up 40 s, free heap 10664 bytes, lowest 10664 bytes
+58.107 131 431,defaultTask,Core 0,Status: up 50 s, free heap 10664 bytes, lowest 10664 bytes
+1:08.107 131 505,defaultTask,Core 0,Status: up 60 s, free heap 10664 bytes, lowest 10664 bytes
+1:08.107 539 968,defaultTask,Core 0,Stack: defaultTask lowest free 857 words
+1:08.107 553 694,defaultTask,Core 0,Stack: canOpenTask lowest free 448 words
+1:08.107 566 245,defaultTask,Core 0,Stack: IDLE lowest free 244 words
+1:08.107 579 204,defaultTask,Core 0,Stack: linkTask lowest free 1840 words
+1:08.107 592 505,defaultTask,Core 0,Stack: tcpip_thread lowest free 924 words
+1:08.107 605 296,defaultTask,Core 0,Stack: EthLink lowest free 128 words
+1:08.107 617 662,defaultTask,Core 0,Stack: EthIf lowest free 174 words
+1:08.107 630 250,defaultTask,Core 0,Stack: Tmr Svc lowest free 476 words
+1:13.001 164 046,linkTask,Core 0,Link: ground station lost, no valid TC for 3000 ms
+1:16.079 780 157,linkTask,Core 0,Link: ground station found
+1:18.107 131 491,defaultTask,Core 0,Status: up 70 s, free heap 10664 bytes, lowest 10664 bytes
+1:28.107 131 657,defaultTask,Core 0,Status: up 80 s, free heap 10664 bytes, lowest 10664 bytes
+1:38.107 131 282,defaultTask,Core 0,Status: up 90 s, free heap 10664 bytes, lowest 10664 bytes
+1:48.107 131 370,defaultTask,Core 0,Status: up 100 s, free heap 10664 bytes, lowest 10664 bytes
+1:58.107 131 556,defaultTask,Core 0,Status: up 110 s, free heap 10664 bytes, lowest 10664 bytes
+2:08.107 131 370,defaultTask,Core 0,Status: up 120 s, free heap 10664 bytes, lowest 10664 bytes
+2:08.107 540 218,defaultTask,Core 0,Stack: defaultTask lowest free 857 words
+2:08.107 553 713,defaultTask,Core 0,Stack: canOpenTask lowest free 448 words
+2:08.107 566 231,defaultTask,Core 0,Stack: IDLE lowest free 244 words
+2:08.107 579 241,defaultTask,Core 0,Stack: linkTask lowest free 1840 words
+2:08.107 592 579,defaultTask,Core 0,Stack: tcpip_thread lowest free 924 words
+2:08.107 605 394,defaultTask,Core 0,Stack: EthLink lowest free 128 words
+2:08.107 617 968,defaultTask,Core 0,Stack: Tmr Svc lowest free 476 words
+2:08.107 630 366,defaultTask,Core 0,Stack: EthIf lowest free 174 words
+2:18.107 131 389,defaultTask,Core 0,Status: up 130 s, free heap 10664 bytes, lowest 10664 bytes
+2:28.107 131 579,defaultTask,Core 0,Status: up 140 s, free heap 10664 bytes, lowest 10664 bytes
+2:38.107 131 403,defaultTask,Core 0,Status: up 150 s, free heap 10664 bytes, lowest 10664 bytes
+2:44.729 273 704,linkTask,Core 0,Link: set outputs mask 0x3f value 0x3f, seq 0
+2:46.345 348 671,linkTask,Core 0,Link: set outputs mask 0x3f value 0x00, seq 1
+2:48.107 131 389,defaultTask,Core 0,Status: up 160 s, free heap 10664 bytes, lowest 10664 bytes
+2:58.107 131 477,defaultTask,Core 0,Status: up 170 s, free heap 10664 bytes, lowest 10664 bytes
+3:04.259 163 153,linkTask,Core 0,Link: ground station lost, no valid TC for 3000 ms
+3:08.107 131 375,defaultTask,Core 0,Status: up 180 s, free heap 10664 bytes, lowest 10664 bytes
+3:08.107 540 648,defaultTask,Core 0,Stack: defaultTask lowest free 857 words
+3:08.107 554 250,defaultTask,Core 0,Stack: canOpenTask lowest free 448 words
+3:08.107 566 759,defaultTask,Core 0,Stack: IDLE lowest free 244 words
+3:08.107 579 764,defaultTask,Core 0,Stack: linkTask lowest free 1840 words
+3:08.107 593 028,defaultTask,Core 0,Stack: tcpip_thread lowest free 924 words
+3:08.107 605 843,defaultTask,Core 0,Stack: EthLink lowest free 128 words
+3:08.107 618 255,defaultTask,Core 0,Stack: EthIf lowest free 174 words
+3:08.107 630 801,defaultTask,Core 0,Stack: Tmr Svc lowest free 476 words
+3:14.812 556 236,linkTask,Core 0,Link: ground station found
+3:18.107 131 417,defaultTask,Core 0,Status: up 190 s, free heap 10664 bytes, lowest 10664 bytes
