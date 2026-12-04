@@ -506,7 +506,8 @@ Slice 5.
       Stacks measured on Dec 3 from the high-water marks `trace.c` logs every
       60 s: every thread has at least 50% free, so no sizes changed.
       `linkTask` is measured again once Slice 3's handshake runs.
-  - `defaultTask`: starts lwIP and the other threads, then exits or idles.
+  - `defaultTask`: starts lwIP, then stays as the supervisor: heartbeat LED,
+    heap samples, and the status and stack log lines.
   - `canOpenTask`: reads the module's inputs and applies output commands,
     over CANopen.
   - `linkTask`: telemetry / command framing, and owns the UDP socket and (from
@@ -520,9 +521,6 @@ Slice 5.
       SYNC must be fast enough, around 20 ms, not to miss a short press of the
       push button on input 3. See
       [peripheral_CAN.md](documentation/peripheral_CAN.md).
-- [ ] Add an ISR-driven UART console with DMA on the virtual COM port. The data
-      cache stays off, so DMA buffers need no cache maintenance; see
-      [peripheral_ETH.md](documentation/peripheral_ETH.md#caches).
 - [x] Define a binary telemetry packet format, with no CRC on the link, because
       the AEAD tag will detect corruption. Write host-side unit tests for
       encode/decode. Done Dec 2: CCSDS Space Packets, specified in
@@ -534,6 +532,9 @@ Slice 5.
       10.1.1.123, Pi 10.1.1.1) and a direct cable to the Pi 5. Leave the
       Ethernet buffers where the linker puts them for now; see [Memory
       placement](documentation/peripheral_ETH.md#memory-placement).
+      **Deferred on Dec 3:** UDP is up, with the laptop on the home network as
+      the ground station. The Pi and the wired link come later, and need
+      addresses that don't clash with the home network's `10.1.1.0/24`.
 - [x] Write the first version of the daemon, unencrypted: the 500 ms terminal
       stream and the `set` command. Done Dec 3: `kepler-ground watch` and
       `kepler-ground set`, `on` and `off`; see
@@ -576,6 +577,10 @@ Slice 5.
   them exactly 500 ms apart; Wi-Fi power saving is the likely cause. `watch`
   now shows both intervals, so a late packet is marked as the network's or
   the STM32's.
+- Dec 3: the Pi and the direct cable are deferred, and the UART console moved
+  to Slice 4. Until the Pi is set up, the laptop stands in for it in the
+  "Done when", so the clip is recorded with the laptop. Stack use measured:
+  every thread has at least 50% free.
 
 ## Slice 3 (week of Dec 7): Secure Link and Link Attacks
 
@@ -645,6 +650,11 @@ the J-Link, so this slice doesn't need QSPI.
       protection level 1, and test what each one stops, as a separate manual
       step. **Never use readout protection level 2: it is irreversible.**
 - [ ] Move `fault_record` to RAM that survives reset, and log the reset reason.
+- [ ] Add an ISR-driven UART console with DMA on the virtual COM port. The data
+      cache stays off, so DMA buffers need no cache maintenance; see
+      [peripheral_ETH.md](documentation/peripheral_ETH.md#caches). Moved from
+      Slice 2 on Dec 3: SystemView carries the logs until then, and the reset
+      log needs a console that works without the debugger.
 
 **Notes:**
 
