@@ -107,9 +107,21 @@ What's wired to the inputs:
 | 5 | Third KL1002, channel 1 | `0x10` | E-stop, normally closed contact | 1 at rest, 0 when pressed |
 | 6 | Third KL1002, channel 2 | `0x20` | E-stop, normally open contact | 0 at rest, 1 when pressed |
 
-The E-stop's two contacts always disagree when the wiring is sound: `0x10` at
-rest, `0x20` when pressed. Both on or both off means a broken wire or a stuck
-contact.
+The E-stop's two contacts disagree when the wiring is sound: `0x10` at rest,
+`0x20` when pressed. Both on, or both off for longer than a moment, means a
+broken wire or a stuck contact.
+
+The contacts are break-before-make: while the E-stop moves, the normally
+closed one opens before the normally open one closes, so both read 0 for a
+moment. Seen on the board on Dec 3 with `kepler-ground watch`, as one
+20 ms CANopen cycle with inputs `0x00`, both on pressing and on releasing.
+So a check for a wiring fault has to allow a short both-off window, around
+100 ms, before it reports one.
+
+The push button isn't debounced: on Dec 3 some presses showed as pulses of
+one 20 ms cycle, which could be contact bounce. Telemetry shows each change
+as it is, which is fine for showing inputs, but anything a press triggers
+needs debouncing first.
 
 ### Settings
 

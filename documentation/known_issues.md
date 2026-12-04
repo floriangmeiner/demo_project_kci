@@ -71,3 +71,24 @@ Work still to be done goes in [TODO.md](../TODO.md), not here.
 - **Workaround:** Wait at least 5 s for the boot-up frame. The smoke test
   waits 10 s.
 - **Status:** Won't fix. It's how the coupler works.
+
+## Status arrives up to 300 ms late over Wi-Fi
+
+- **Seen:** Dec 3, 2026
+- **Symptom:** In `kepler-ground watch`, the rx column swings between about
+  `+200` and `+800` ms, with some `LATE (network)` lines, and sometimes two or
+  three Status packets arrive at the same moment (`+0`). The stm32 column
+  stays at `+500`, so the STM32 sends them on time.
+- **Cause:** The laptop running the ground station is on Wi-Fi. With Wi-Fi
+  power saving on, every other Status was often late, in step with the
+  Keep-alive the laptop sends each second, which wakes its radio. Turning
+  power saving off (`sudo iw dev <interface> set power_save off`) gave clean
+  stretches at 500 ms, but some delays remained, so power saving isn't the
+  only cause. Others not yet ruled out: background scans, Bluetooth sharing
+  the radio, and a busy channel. NetworkManager also turns power saving back
+  on when the Wi-Fi reconnects; check with `iw dev <interface> get
+  power_save`.
+- **Workaround:** Use a wired link for timing checks and for recording the
+  clip: the laptop on a cable to the router, or the Pi on its direct cable.
+  Otherwise, read the stm32 column to judge the firmware's timing.
+- **Status:** Open. It's in the laptop's Wi-Fi, not in this project.

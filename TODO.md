@@ -121,7 +121,13 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
 - [ ] **How should the E-stop be handled?** It's on inputs 5 (normally closed)
       and 6 (normally open). Options: report it in telemetry only, or also
       turn the outputs off in the firmware when it's pressed or when its two
-      contacts agree, which means a wiring fault.
+      contacts agree, which means a wiring fault. Either way, the fault check
+      must allow both contacts to read 0 for about 100 ms, because they're
+      break-before-make (seen Dec 3; see [CANopen
+      module](documentation/peripheral_CAN.md#canopen-module)).
+- [ ] **Debounce the push button before a press triggers anything.** On
+      Dec 3 some presses showed as 20 ms pulses, which may be contact bounce.
+      Telemetry can keep showing the raw input.
 - [ ] **Should the ATECC608 be locked, or demoed unlocked?** Locking is
       permanent. The plan locks it, and [the threat
       model](documentation/system_threat_model.md#9-open-questions) still lists
