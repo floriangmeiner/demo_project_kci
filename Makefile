@@ -5,6 +5,8 @@
 #   make size     show the application's section sizes
 #   make test     run the C unit tests (into build/test/) and the ground
 #                 station's Python tests (needs uv)
+#   make keys     generate the link's test keys into keys/ (needs uv); keeps
+#                 existing keys unless FORCE=1
 #   make clean    delete build/
 #
 # The CubeMX-generated Makefile in kepler_demo_stm32f746g-disco/ is only read
@@ -17,7 +19,7 @@ ifeq ($(filter -j%,$(MAKEFLAGS)),)
   JOBS := -j$(shell nproc)
 endif
 
-.PHONY: all app flash size test clean
+.PHONY: all app flash size test keys clean
 
 all: app
 
@@ -39,6 +41,14 @@ test:
 	@command -v uv >/dev/null || \
 	  { echo "uv not found: install it, see ground_station/README.md"; exit 1; }
 	cd ground_station && uv run pytest -q
+
+# Test identity keys for the link; see tools/keys/make_test_keys.py. Runs in
+# the ground station's environment, which has the cryptography package.
+keys:
+	@command -v uv >/dev/null || \
+	  { echo "uv not found: install it, see ground_station/README.md"; exit 1; }
+	uv run --project ground_station python tools/keys/make_test_keys.py \
+	  $(if $(FORCE),--force)
 
 clean:
 	rm -rf build

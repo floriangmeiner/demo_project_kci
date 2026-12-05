@@ -4,6 +4,9 @@ references/ebooks/*.pdf
 # Output of our makefiles
 /build/
 
+# Link identity keys, made by make keys: never commit them
+/keys/
+
 # Segger SystemView files
 /tools/debug/.sysview/**
 /tools/debug/kepler_demo.SVPrj

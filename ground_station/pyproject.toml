@@ -6,7 +6,9 @@ readme = "README.md"
 # Raspberry Pi OS Bookworm ships Python 3.11
 requires-python = ">=3.11"
 # Standard library only, so the Pi needs nothing but Python to run it
-dependencies = []
+dependencies = [
+    "cryptography>=51.0.1",
+]
 
 [project.scripts]
 kepler-ground = "kepler_ground.cli:main"

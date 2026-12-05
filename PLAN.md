@@ -591,8 +591,11 @@ Wireshark shows only ciphertext. Record clips.
 
 - [x] Design the handshake and secured packets. Agreed Dec 4; see
       [link_security.md](documentation/link_security.md).
-- [ ] Add Monocypher 4.0.2 as a submodule, and the script that generates the
-      test keys into the git-ignored `keys/` directory.
+- [x] Add Monocypher 4.0.2 as a submodule, and the script that generates the
+      test keys into the git-ignored `keys/` directory. Done Dec 5: `make
+      keys`, using `cryptography`, now the ground station's first runtime
+      dependency. The header that builds the keys into the firmware comes
+      with the handshake code.
 - [ ] Implement the handshake, following SIGMA's sign-and-MAC pattern, which
       TLS 1.3 and IKEv2 also follow: ephemeral X25519 key exchange, with each
       side signing the transcript with its pinned key and sending a Finished

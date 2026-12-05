@@ -68,9 +68,14 @@ shows the timing, including restarts, lost packets and attacks.
 - **The test key stays out of release builds.** The device's Ed25519 test key
   is only built in when a debug switch is on, like `ATECC_PROBE`. A release
   build without the ATECC608 path has no device key and can't handshake.
-- **Key files stay out of git.** A script generates the test keys into a
-  directory that `.gitignore` excludes, and a generated header carries them
-  into the firmware. CI generates throwaway keys of its own.
+- **Key files stay out of git.** `make keys` runs
+  `tools/keys/make_test_keys.py`, which writes each key pair into `keys/` as
+  raw 32-byte files: `device_test.seed` and `.pub`, and `ground.seed` and
+  `.pub`. `.gitignore` excludes `keys/`, and the private `.seed` files are
+  readable by their owner only. It keeps existing keys unless given
+  `FORCE=1`, because a new key means reflashing the firmware and restarting
+  the ground station together. A generated header carries the keys into the
+  firmware. CI generates throwaway keys of its own.
 - The memory and lifetime of each key are in
   [system_memory.md](system_memory.md).
 

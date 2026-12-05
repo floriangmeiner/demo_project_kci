@@ -54,6 +54,7 @@ Run these from the repo root.
 | Build and flash | `make flash` |
 | Show section sizes | `make size` |
 | Run the host unit tests | `make test`; see [Host unit tests](#host-unit-tests) |
+| Generate the link's test keys | `make keys`; see [Keys](link_security.md#keys) |
 | Delete the build output | `make clean` |
 | Build without SystemView tracing | `make FW_SYSVIEW=0` |
 | Flash MPU violation test n (1 to 5) | `make flash MPU_TEST=n`; see [Tests](core_cortexM7.md#tests) |
@@ -95,6 +96,8 @@ tests/unit/                 host unit tests and their Makefile
 tests/vectors/              link test vectors, shared by the C and Python tests
 ground_station/             the ground station, in Python; see its README
 tools/debug/                flash script and Ozone project
+tools/keys/                 make_test_keys.py, run by make keys
+keys/                       link test keys, ignored by git
 build/app/                  output, ignored by git
   gen/fw_version.h          generated: the git describe version
 build/test/                 unit test programs, ignored by git
