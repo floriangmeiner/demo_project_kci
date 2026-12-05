@@ -42,7 +42,7 @@ update the tools first, then check out the matching tag inside the submodule
 and commit the change. Unity is pinned to its latest release when it was
 added, v2.7.0, and has no tool to match. Monocypher is pinned to 4.0.2, the
 version [link_security.md](link_security.md#libraries) was written against.
-It isn't built yet: Slice 3 adds it to the firmware and the unit tests.
+The host unit tests build it; the firmware doesn't yet.
 
 ## Quick commands
 
@@ -93,7 +93,8 @@ vendors/throwtheswitch/unity/  Unity, a git submodule, for the unit tests
 vendors/loupvaillant/monocypher/  Monocypher, a git submodule, for the link
                             crypto
 tests/unit/                 host unit tests and their Makefile
-tests/vectors/              link test vectors, shared by the C and Python tests
+tests/vectors/              link and crypto test vectors, shared by the C and
+                            Python tests
 ground_station/             the ground station, in Python; see its README
 tools/debug/                flash script and Ozone project
 tools/keys/                 make_test_keys.py, run by make keys
@@ -231,7 +232,8 @@ checked in seconds without the board.
 
 - **One program per module.** Each `tests/unit/test_<name>.c` is linked with
   `app/src/<name>.c` and Unity, into `build/test/test_<name>`. A new test file
-  is picked up automatically.
+  is picked up automatically. `test_crypto_primitives.c` is the exception: it
+  tests Monocypher itself, so it's linked with Monocypher instead.
 - **Sanitizers on.** AddressSanitizer and UndefinedBehaviorSanitizer stop a
   test at the first out-of-bounds access or undefined behaviour, even when the
   result happens to look right. Warnings are errors.
@@ -263,6 +265,35 @@ passed. Seven deliberate bugs in the C Keep-alive code and ten in the Python
 code each made a test fail; the four that first didn't led to new tests.
 Adding `kepler-ground watch` brought the Python tests to 58, checked the same
 way.
+
+### Crypto test vectors
+
+`tests/vectors/crypto_primitives.json` holds published test vectors for each
+primitive the link uses, so Monocypher on the STM32 and `cryptography` on the
+ground station are checked against the same answers:
+
+| Primitive | Source |
+| --------- | ------ |
+| X25519 | RFC 7748 sections 5.2 and 6.1, including 1,000 iterations |
+| Ed25519 | RFC 8032 section 7.1: TEST 1, 2, 3, 1024 and SHA(abc) |
+| ChaCha20-Poly1305 | RFC 8439 section 2.8.2 and appendix A.5 |
+| HMAC-SHA-512 | RFC 4231 test cases 1 to 4, 6 and 7 (5 truncates its output) |
+| HKDF-SHA-512 | RFC 5869's inputs, with outputs from `cryptography` |
+
+The vectors were copied out of the RFC texts by script, not by hand. No RFC
+publishes HKDF vectors for SHA-512, so those only show that the two libraries
+agree, which the key schedule needs.
+
+- `tests/vectors/gen_c_crypto_vectors.py` turns the JSON into
+  `build/test/gen/crypto_primitives_vectors.h` for
+  `tests/unit/test_crypto_primitives.c`.
+- `ground_station/tests/test_crypto_primitives.py` reads the JSON directly.
+- Both sides also check that a flipped bit in a signature, ciphertext, tag or
+  associated data is rejected, as are another key and the next nonce.
+
+On Dec 5, the 14 C tests and 29 Python tests passed. Changing one byte of an
+expected value in each of the seven sections made at least one test fail on
+each side.
 
 ## Compiler and linker settings
 

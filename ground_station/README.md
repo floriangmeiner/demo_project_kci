@@ -5,9 +5,10 @@ link, and a command line that asks it for Status and sends commands. The
 packets are defined in
 [documentation/link_protocol.md](../documentation/link_protocol.md).
 
-It runs on the laptop for now, and moves to the Pi 5 later. It uses Python's
-standard library only, so the machine running it needs Python 3.11 or later
-and nothing else. pytest is needed only for the tests.
+It runs on the laptop for now, and moves to the Pi 5 later. It needs Python
+3.11 or later and one package, `cryptography`, for the link's encryption and
+signatures from Slice 3; `uv sync` installs it. pytest is needed only for the
+tests.
 
 ## Layout
 

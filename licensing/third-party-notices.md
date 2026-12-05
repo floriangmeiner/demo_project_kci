@@ -28,7 +28,7 @@ binary and their notices have to be kept.
 | ---------------------------- | ----------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------- |
 | FreeRTOS kernel              | RTOS                    | MIT                                                      | [LICENSE.md](https://github.com/FreeRTOS/FreeRTOS-Kernel/blob/main/LICENSE.md)                | In use (V10.2.0) |
 | lwIP                         | UDP over Ethernet       | BSD-3-Clause                                             | [COPYING](https://github.com/lwip-tcpip/lwip/blob/master/COPYING)                             | In use (2.1.2_Cube) |
-| Monocypher                   | X25519, ChaCha20-Poly1305, Ed25519 | BSD-2-Clause or CC0-1.0, our choice (checked Dec 4, 2026, at 4.0.2) | [LICENCE.md](https://github.com/LoupVaillant/Monocypher/blob/4.0.2/LICENCE.md)               | Added: git submodule at `vendors/loupvaillant/monocypher/` (4.0.2), not built yet |
+| Monocypher                   | X25519, ChaCha20-Poly1305, Ed25519 | BSD-2-Clause or CC0-1.0, our choice (checked Dec 4, 2026, at 4.0.2) | [LICENCE.md](https://github.com/LoupVaillant/Monocypher/blob/4.0.2/LICENCE.md)               | In the host unit tests, not yet the firmware: git submodule at `vendors/loupvaillant/monocypher/` (4.0.2) |
 | CryptoAuthLib                | ATECC608 access         | Microchip license (see conditions)                       | [license.txt](https://github.com/MicrochipTech/cryptoauthlib/blob/main/license.txt)           | Planned |
 | STM32F7 HAL and BSP          | Peripherals, QSPI       | BSD-3-Clause                                             | [STM32CubeF7 LICENSE.md](https://github.com/STMicroelectronics/STM32CubeF7/blob/master/LICENSE.md) | HAL in use (FW_F7 V1.17.4) |
 | CMSIS and CMSIS Device       | Cortex-M support        | Apache-2.0                                               | [STM32CubeF7 LICENSE.md](https://github.com/STMicroelectronics/STM32CubeF7/blob/master/LICENSE.md) | In use (FW_F7 V1.17.4) |
@@ -41,8 +41,8 @@ binary and their notices have to be kept.
 
 | Software              | Used for                 | License                     | License text                                                                 | Status  |
 | --------------------- | ------------------------ | --------------------------- | ---------------------------------------------------------------------------- | ------- |
-| Python                | Daemon, tools            | PSF License                 | [LICENSE](https://github.com/python/cpython/blob/main/LICENSE)               | In use (3.11 or later; standard library only) |
-| `cryptography`        | Daemon, signing tools    | Apache-2.0 or BSD-3-Clause  | [LICENSE](https://github.com/pyca/cryptography/blob/main/LICENSE)            | Planned |
+| Python                | Daemon, tools            | PSF License                 | [LICENSE](https://github.com/python/cpython/blob/main/LICENSE)               | In use (3.11 or later) |
+| `cryptography`        | Daemon, signing tools    | Apache-2.0 or BSD-3-Clause  | [LICENSE](https://github.com/pyca/cryptography/blob/main/LICENSE)            | In use from Dec 5 (51.0.1): `make keys` and the crypto tests |
 | tcpdump               | Packet capture for demos | BSD                         | [LICENSE](https://github.com/the-tcpdump-group/tcpdump/blob/master/LICENSE)  | Planned |
 | Raspberry Pi OS       | Operating system         | Varies by package; not checked | Listed per package on the installed system in `/usr/share/doc`            | Planned |
 

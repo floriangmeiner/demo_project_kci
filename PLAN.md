@@ -613,7 +613,9 @@ Wireshark shows only ciphertext. Record clips.
       (0.5 day): bad tags, replays and failed handshakes.
 - [ ] Add crypto test coverage (0.5 day): published test vectors (RFC 8439, RFC
       7748, RFC 8032), nonces never repeating, and an injected RNG error
-      stopping key generation.
+      stopping key generation. The published vectors are done (Dec 5): see
+      [Crypto test vectors](documentation/build_system.md#crypto-test-vectors).
+      The nonce and RNG tests come with the code they test.
 - [ ] Build the attacker tool on the Pi 5 (0.5 day): one Python UDP proxy
       between the STM32 and the daemon, with `replay`, `flip-bit` and
       `swap-key` modes.

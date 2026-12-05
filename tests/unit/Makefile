@@ -1,7 +1,8 @@
 # tests/unit/Makefile: host unit tests, built with the PC's gcc and Unity.
 #
 # Each test_<name>.c here is one test program, linked with app/src/<name>.c
-# and Unity. Normally run from the repo root with `make test`. Output goes to
+# and Unity. test_crypto_primitives.c is the exception: it tests Monocypher
+# itself, so it links Monocypher instead. Normally run from the repo root with `make test`. Output goes to
 # build/test/ at the repo root.
 #
 # AddressSanitizer and UndefinedBehaviorSanitizer are on, so an out-of-bounds
@@ -12,17 +13,21 @@
 ROOT  := ../..
 OUT   := $(ROOT)/build/test
 UNITY := $(ROOT)/vendors/throwtheswitch/unity/src
+MONO  := $(ROOT)/vendors/loupvaillant/monocypher/src
 VEC   := $(ROOT)/tests/vectors
 GEN   := $(OUT)/gen
 
 ifeq ($(wildcard $(UNITY)/unity.c),)
   $(error Unity missing. Run: git submodule update --init)
 endif
+ifeq ($(wildcard $(MONO)/monocypher.c),)
+  $(error Monocypher missing. Run: git submodule update --init)
+endif
 
 HOST_CC ?= gcc
 CFLAGS  := -std=gnu17 -O1 -g -Wall -Wextra -Werror \
            -fsanitize=address,undefined -fno-sanitize-recover=all \
-           -I$(ROOT)/app/inc -I$(UNITY) -I$(GEN)
+           -I$(ROOT)/app/inc -I$(UNITY) -I$(GEN) -I$(MONO) -I$(MONO)/optional
 LDFLAGS := -fsanitize=address,undefined
 
 TESTS := $(patsubst test_%.c,$(OUT)/test_%,$(wildcard test_*.c))
@@ -41,9 +46,20 @@ $(OUT)/test_%: test_%.c $(ROOT)/app/src/%.c $(ROOT)/app/inc/%.h \
 	@mkdir -p $(@D)
 	$(HOST_CC) $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -o $@
 
-# The shared test vectors, which the Python tests read too, as a C header
+# Monocypher against the published vectors in crypto_primitives.json
+$(OUT)/test_crypto_primitives: test_crypto_primitives.c $(MONO)/monocypher.c \
+               $(MONO)/optional/monocypher-ed25519.c \
+               $(GEN)/crypto_primitives_vectors.h $(UNITY)/unity.c Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -o $@
+
+# The shared test vectors, which the Python tests read too, as C headers
 $(GEN)/link_protocol_vectors.h: $(VEC)/link_protocol.json \
                                 $(VEC)/gen_c_vectors.py
 	@mkdir -p $(@D)
 	python3 $(VEC)/gen_c_vectors.py $< $@
 
+$(GEN)/crypto_primitives_vectors.h: $(VEC)/crypto_primitives.json \
+                                   $(VEC)/gen_c_crypto_vectors.py
+	@mkdir -p $(@D)
+	python3 $(VEC)/gen_c_crypto_vectors.py $< $@

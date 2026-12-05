@@ -497,8 +497,10 @@ functions from the optional file. The Slice 4 bootloader uses the same ones.
 ## Testing
 
 - **Published vectors** for each primitive on the PC: RFC 7748 (X25519), RFC
-  8032 (Ed25519), RFC 8439 (ChaCha20-Poly1305) and RFC 5869-style HKDF
-  vectors for SHA-512.
+  8032 (Ed25519), RFC 8439 (ChaCha20-Poly1305), RFC 4231 (HMAC-SHA-512),
+  and RFC 5869's HKDF inputs with SHA-512. Done Dec 5, in both the C and the
+  Python tests; see [Crypto test
+  vectors](build_system.md#crypto-test-vectors).
 - **Shared handshake vectors** in `tests/vectors/`, like the packet vectors:
   fixed ephemeral secrets and identity keys, with the expected Hello, Hello
   reply, Finish, traffic keys and one secured packet each way. Ed25519
