@@ -22,7 +22,7 @@
 #define LINK_GS_IP0  10u
 #define LINK_GS_IP1  1u
 #define LINK_GS_IP2  1u
-#define LINK_GS_IP3  214u
+#define LINK_GS_IP3  24u
 
 /* The same port on both ends */
 #define LINK_UDP_PORT   5005u

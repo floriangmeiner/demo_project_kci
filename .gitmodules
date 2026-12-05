@@ -10,3 +10,6 @@
 [submodule "vendors/throwtheswitch/unity"]
 	path = vendors/throwtheswitch/unity
 	url = https://github.com/ThrowTheSwitch/Unity.git
+[submodule "vendors/loupvaillant/monocypher"]
+	path = vendors/loupvaillant/monocypher
+	url = https://github.com/LoupVaillant/Monocypher.git

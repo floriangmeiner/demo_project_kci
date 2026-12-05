@@ -15,7 +15,7 @@ CubeMX's](#checking-our-build-matches-cubemxs).
 
 ## Getting the code
 
-The repo uses four git submodules, so clone it with them:
+The repo uses five git submodules, so clone it with them:
 
 | Submodule | From | Pinned to |
 | --------- | ---- | --------- |
@@ -23,6 +23,7 @@ The repo uses four git submodules, so clone it with them:
 | `vendors/segger/rtt/` | [SEGGERMicro/RTT](https://github.com/SEGGERMicro/RTT) | Tag V8.58.0 |
 | `vendors/segger/systemview/` | [SEGGERMicro/SystemView](https://github.com/SEGGERMicro/SystemView) | Tag V4.10 |
 | `vendors/throwtheswitch/unity/` | [ThrowTheSwitch/Unity](https://github.com/ThrowTheSwitch/Unity) | Tag v2.7.0 |
+| `vendors/loupvaillant/monocypher/` | [LoupVaillant/Monocypher](https://github.com/LoupVaillant/Monocypher) | Tag 4.0.2 |
 
 ```bash
 git clone --recurse-submodules <repo-url>
@@ -39,7 +40,9 @@ the installed SystemView app (V4.10b), and RTT to V8.58.0 to match the J-Link
 software's RTT (`toolchain.sh`'s `RTT_VERSION`). To move to a newer version,
 update the tools first, then check out the matching tag inside the submodule
 and commit the change. Unity is pinned to its latest release when it was
-added, v2.7.0, and has no tool to match.
+added, v2.7.0, and has no tool to match. Monocypher is pinned to 4.0.2, the
+version [link_security.md](link_security.md#libraries) was written against.
+It isn't built yet: Slice 3 adds it to the firmware and the unit tests.
 
 ## Quick commands
 
@@ -86,6 +89,8 @@ kepler_demo_stm32f746g-disco/
 vendors/segger/rtt/         SEGGER RTT, a git submodule
 vendors/segger/systemview/  SEGGER SystemView, a git submodule
 vendors/throwtheswitch/unity/  Unity, a git submodule, for the unit tests
+vendors/loupvaillant/monocypher/  Monocypher, a git submodule, for the link
+                            crypto
 tests/unit/                 host unit tests and their Makefile
 tests/vectors/              link test vectors, shared by the C and Python tests
 ground_station/             the ground station, in Python; see its README
