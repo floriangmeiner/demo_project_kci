@@ -92,3 +92,22 @@ Work still to be done goes in [TODO.md](../TODO.md), not here.
   clip: the laptop on a cable to the router, or the Pi on its direct cable.
   Otherwise, read the stm32 column to judge the firmware's timing.
 - **Status:** Open. It's in the laptop's Wi-Fi, not in this project.
+
+## HAL RNG polling ignores the RNG error flags
+
+- **Seen:** Dec 7, 2026, reading the HAL source while writing the RNG
+  wrapper, not on the board.
+- **Symptom:** None you'd see. `HAL_RNG_GenerateRandomNumber()` returns
+  `HAL_OK` and a word as soon as the data ready flag is set. It never reads
+  the seed error or clock error flags, so a caller polling it isn't told
+  about a failed noise source.
+- **Cause:** The STM32F7 HAL only reports RNG errors from
+  `HAL_RNG_IRQHandler()`, with the RNG interrupt on. Polling mode doesn't
+  check them. RM0385 says a word read while a seed error is present must not
+  be used.
+- **Workaround:** The link doesn't use the HAL to read the RNG. `rng_hw.c`
+  reads the status register itself, before and after taking each word, and
+  `rng_fill()` throws away everything on an error; see [The
+  RNG](link_security.md#the-rng). CubeMX's `MX_RNG_Init()` still turns the
+  RNG on.
+- **Status:** Worked around in our code. The behaviour is in ST's HAL.

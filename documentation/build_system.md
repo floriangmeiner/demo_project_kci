@@ -42,7 +42,11 @@ update the tools first, then check out the matching tag inside the submodule
 and commit the change. Unity is pinned to its latest release when it was
 added, v2.7.0, and has no tool to match. Monocypher is pinned to 4.0.2, the
 version [link_security.md](link_security.md#libraries) was written against.
-The host unit tests build it; the firmware doesn't yet.
+The firmware and the host unit tests both build it, since Dec 7.
+
+The firmware also needs the link's keys: run `make keys` once before the
+first `make`. A build without them stops and says so; see [Link
+keys](#link-keys).
 
 ## Quick commands
 
@@ -60,6 +64,7 @@ Run these from the repo root.
 | Flash MPU violation test n (1 to 5) | `make flash MPU_TEST=n`; see [Tests](core_cortexM7.md#tests) |
 | Flash the CAN smoke test | `make flash CAN_SMOKE=1`; see [Smoke test](peripheral_CAN.md#smoke-test) |
 | Flash the read-only ATECC608 probe | `make flash ATECC_PROBE=1`; see [ATECC608 wiring](../PLAN.md#atecc608-wiring) |
+| Build without the software test identity key | `make LINK_TEST_KEY=0`; see [Link keys](#link-keys) |
 | Debug | Open `tools/debug/kepler_demo_ozone_setup.jdebug` in Ozone |
 | Trace | Start SystemView; see [tracing_systemview.md](tracing_systemview.md) |
 | Check the tools | `tools/embedded_dev_tooling/toolchain.sh verify stm32` |
@@ -93,14 +98,18 @@ vendors/throwtheswitch/unity/  Unity, a git submodule, for the unit tests
 vendors/loupvaillant/monocypher/  Monocypher, a git submodule, for the link
                             crypto
 tests/unit/                 host unit tests and their Makefile
+  fixtures/link_keys.h      RFC 8032 test keys in place of the generated
+                            header, for test_identity.c
 tests/vectors/              link and crypto test vectors, shared by the C and
                             Python tests
 ground_station/             the ground station, in Python; see its README
 tools/debug/                flash script and Ozone project
-tools/keys/                 make_test_keys.py, run by make keys
+tools/keys/                 make_test_keys.py, run by make keys, and
+                            gen_key_header.py, run by app/Makefile
 keys/                       link test keys, ignored by git
 build/app/                  output, ignored by git
   gen/fw_version.h          generated: the git describe version
+  gen/link_keys.h           generated: the keys from keys/, owner-only
 build/test/                 unit test programs, ignored by git
   gen/                      generated: the test vectors as a C header
 ```
@@ -232,8 +241,15 @@ checked in seconds without the board.
 
 - **One program per module.** Each `tests/unit/test_<name>.c` is linked with
   `app/src/<name>.c` and Unity, into `build/test/test_<name>`. A new test file
-  is picked up automatically. `test_crypto_primitives.c` is the exception: it
-  tests Monocypher itself, so it's linked with Monocypher instead.
+  is picked up automatically. Two have rules of their own:
+  `test_crypto_primitives.c` tests Monocypher itself, so it's linked with
+  Monocypher instead, and `test_identity.c` is linked with Monocypher too,
+  with `tests/unit/fixtures/link_keys.h` in place of the generated key
+  header.
+- **Fakes for hardware.** A module that touches registers keeps them in a
+  separate file, which the test replaces. `rng.c` holds the RNG wrapper's
+  logic and `rng_hw.c` its registers, so `test_rng.c` fakes the two
+  `rng_hw_*` functions and scripts the RNG's errors.
 - **Sanitizers on.** AddressSanitizer and UndefinedBehaviorSanitizer stop a
   test at the first out-of-bounds access or undefined behaviour, even when the
   result happens to look right. Warnings are errors.
@@ -295,6 +311,25 @@ On Dec 5, the 14 C tests and 29 Python tests passed. Changing one byte of an
 expected value in each of the seven sections made at least one test fail on
 each side.
 
+### Firmware crypto tests
+
+Added Dec 7, with the firmware's crypto layer:
+
+- `test_identity.c` (7 tests) signs with RFC 8032 TEST 1's key as the
+  device key and must produce the RFC's signature, twice in a row. It checks
+  TEST 2's signature against TEST 2's key as the ground station's, and
+  rejects any flipped signature bit, a changed message and a signature by
+  the device's own key. It also checks that the fixture's key bytes match
+  `crypto_primitives.json`.
+- `test_rng.c` (10 tests) scripts a fake RNG. Every error, whether a seed
+  error, a clock error, a timeout or a repeated word, and whether on the
+  first word or after good ones, must return the error, leave the whole
+  buffer zero and restart the RNG once, without retrying.
+- `ground_station/tests/test_key_header.py` (5 tests) runs
+  `gen_key_header.py`: the header holds the keys' bytes, holds no seed
+  without `--device-test-key`, is readable by its owner only, and a missing
+  key file stops it.
+
 ## Compiler and linker settings
 
 Set in [`mk/common.mk`](../mk/common.mk) and [`app/Makefile`](../app/Makefile).
@@ -308,6 +343,7 @@ They match the generated Makefile's, with the additions marked **Added**.
 | MPU test switch | `-DMPU_TEST=0` | **Added**, in `FW_DEFS`. `make MPU_TEST=n` builds violation test n; 0 builds none |
 | CAN smoke test switch | `-DCAN_SMOKE=0` | **Added**, in `FW_DEFS`. `make CAN_SMOKE=1` runs the smoke test in `canOpenTask`; 0 builds none |
 | ATECC608 probe switch | `-DATECC_PROBE=0` | **Added**, in `FW_DEFS`. `make ATECC_PROBE=1` runs the read-only probe once in `canOpenTask`; 0 builds none |
+| Test identity key switch | `-DLINK_TEST_KEY=1` | **Added**, in `FW_DEFS`. 1 builds in the software test key; `make LINK_TEST_KEY=0` leaves it out. See [Link keys](#link-keys) |
 | Optimization | `-Og` | `FW_OPT`; same as CubeMX's default |
 | Debug info | `-g -gdwarf-2` | When `FW_DEBUG=1`, the default |
 | Warnings | `-Wall` everywhere; also `-Wextra` for `app/` | **Added.** The HAL, lwIP and SEGGER code give many `-Wextra` warnings, which would hide ours |
@@ -343,6 +379,44 @@ and only replaces that file when the flags differ. Every object depends on it.
 Before Dec 2 this was missing, and `make CAN_SMOKE=1` after a default build
 did nothing. There's still one build folder, so switching settings back and
 forth rebuilds each time.
+
+### Link keys
+
+`app/Makefile` runs `tools/keys/gen_key_header.py`, standard library only,
+to write the keys from `keys/` into `build/app/gen/link_keys.h`, which only
+`app/src/identity.c` includes:
+
+- **Always:** the ground station's public key, `keys/ground.pub`, which the
+  firmware pins.
+- **With `LINK_TEST_KEY=1`, the default until Slice 8:** the STM32's private
+  test seed, `keys/device_test.seed`. With `LINK_TEST_KEY=0` the seed isn't
+  written into the header at all, so it can't reach the image, and
+  `identity.c` refuses to compile if the header and the switch disagree.
+
+The header is rebuilt when a key file or the flags change, and is readable
+by its owner only, like the seed file. If a key file is missing, the build
+stops with "run `make keys`".
+
+Checked on Dec 7 by searching the `.bin` for the seed's 32 bytes: found once
+in the default build, absent with `LINK_TEST_KEY=0`. The ground station's
+public key isn't in the image yet either, because nothing calls
+`identity_ground_verify()` until the handshake, so `--gc-sections` drops it.
+
+### Monocypher in the firmware
+
+`app/Makefile` builds `monocypher.c` and `optional/monocypher-ed25519.c`
+with the rest of the firmware, at the same `-Og` and with `-Wall` only, like
+the other vendored code. They compile without warnings. `--gc-sections`
+keeps only the functions used, about 15.8 KB of flash on Dec 7 with X25519
+and Ed25519 signing in use. The handshake will add more.
+
+Stack: by `-fstack-usage`, Monocypher's largest frames on the paths the
+link uses are `crypto_eddsa_check_equation` (1,232 bytes, in signature
+checks) and `ge_scalarmult_base` (432 bytes, in key generation and
+signing). Adding up the frames along the deepest chain gives roughly 2 KB,
+an estimate, and `linkTask` had 7.2 KB free
+before the crypto (Dec 3). The startup crypto check in `linkTask` runs these
+paths once, so the stack log line shows the real figure.
 
 The linker script gives the firmware two regions:
 

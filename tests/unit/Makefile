@@ -1,9 +1,11 @@
 # tests/unit/Makefile: host unit tests, built with the PC's gcc and Unity.
 #
 # Each test_<name>.c here is one test program, linked with app/src/<name>.c
-# and Unity. test_crypto_primitives.c is the exception: it tests Monocypher
-# itself, so it links Monocypher instead. Normally run from the repo root with `make test`. Output goes to
-# build/test/ at the repo root.
+# and Unity. Two have rules of their own: test_crypto_primitives.c tests
+# Monocypher itself, so it links Monocypher instead, and test_identity.c
+# links Monocypher too, with fixtures/link_keys.h in place of the generated
+# key header. Normally run from the repo root with `make test`. Output goes
+# to build/test/ at the repo root.
 #
 # AddressSanitizer and UndefinedBehaviorSanitizer are on, so an out-of-bounds
 # read or a signed overflow fails the test even when the result looks right.
@@ -52,6 +54,16 @@ $(OUT)/test_crypto_primitives: test_crypto_primitives.c $(MONO)/monocypher.c \
                $(GEN)/crypto_primitives_vectors.h $(UNITY)/unity.c Makefile
 	@mkdir -p $(@D)
 	$(HOST_CC) $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -o $@
+
+# identity.c with the test key path built in, and RFC 8032's public test
+# keys in place of the generated key header
+$(OUT)/test_identity: test_identity.c $(ROOT)/app/src/identity.c \
+               $(ROOT)/app/inc/identity.h fixtures/link_keys.h \
+               $(MONO)/monocypher.c $(MONO)/optional/monocypher-ed25519.c \
+               $(GEN)/crypto_primitives_vectors.h $(UNITY)/unity.c Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(CFLAGS) -Ifixtures -DLINK_TEST_KEY=1 $(filter %.c,$^) \
+	  $(LDFLAGS) -o $@
 
 # The shared test vectors, which the Python tests read too, as C headers
 $(GEN)/link_protocol_vectors.h: $(VEC)/link_protocol.json \

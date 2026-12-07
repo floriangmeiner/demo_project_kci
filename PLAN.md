@@ -594,8 +594,9 @@ Wireshark shows only ciphertext. Record clips.
 - [x] Add Monocypher 4.0.2 as a submodule, and the script that generates the
       test keys into the git-ignored `keys/` directory. Done Dec 5: `make
       keys`, using `cryptography`, now the ground station's first runtime
-      dependency. The header that builds the keys into the firmware comes
-      with the handshake code.
+      dependency. Since Dec 7 the firmware builds Monocypher too, and a
+      generated header carries the keys in; see [Link
+      keys](documentation/build_system.md#link-keys).
 - [ ] Implement the handshake, following SIGMA's sign-and-MAC pattern, which
       TLS 1.3 and IKEv2 also follow: ephemeral X25519 key exchange, with each
       side signing the transcript with its pinned key and sending a Finished
@@ -604,9 +605,15 @@ Wireshark shows only ciphertext. Record clips.
       SIGMA](documentation/link_security.md#background-sigma). Then
       ChaCha20-Poly1305 with 64-bit sequence numbers for replay protection.
 - [ ] Use the hardware RNG for keys and check its error flags. Derive each AEAD
-      nonce from the sequence number and never repeat one.
-- [ ] Put device identity signing behind a small interface, and use a software
-      Ed25519 test key, so the ATECC608 can be swapped in in Slice 8.
+      nonce from the sequence number and never repeat one. The RNG part is
+      done (Dec 7): `app/src/rng.c`, which zeroes its output and restarts
+      the RNG on any error; see [The
+      RNG](documentation/link_security.md#the-rng). The nonces come with
+      the secured packets.
+- [x] Put device identity signing behind a small interface, and use a software
+      Ed25519 test key, so the ATECC608 can be swapped in in Slice 8. Done
+      Dec 7: `app/inc/identity.h`, with the test key built in only when
+      `LINK_TEST_KEY=1`, the default until Slice 8.
 - [ ] Add encryption and authentication to the daemon, and carry the `set`
       command over the encrypted link.
 - [ ] Add security counters to telemetry and show them in the terminal stream
@@ -627,6 +634,12 @@ Wireshark shows only ciphertext. Record clips.
       `make test`. CI doesn't check out the private submodule.
 
 **Notes:**
+
+- Dec 7: the firmware's crypto layer is in: Monocypher, the RNG wrapper,
+  the identity interface and the key header. 17 new C tests and 5 Python
+  tests pass. At startup `linkTask` makes an X25519 key and a signature
+  and logs how long each takes; not yet run on the board. A fresh clone now
+  needs `make keys` before the first `make`.
 
 ## Slice 4 (week of Dec 14): Signed Boot
 

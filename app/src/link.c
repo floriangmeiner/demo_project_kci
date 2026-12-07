@@ -12,11 +12,14 @@
 #include <stdint.h>
 
 #include "cmsis_os.h"
+#include "identity.h"
 #include "io_state.h"
 #include "link_packet.h"
 #include "lwip/netif.h"
 #include "lwip/sockets.h"
 #include "log.h"
+#include "monocypher.h"
+#include "rng.h"
 
 #define RX_BUF_SIZE    64u   /* larger than any valid TC */
 #define NET_WAIT_MS    10u
@@ -159,6 +162,52 @@ static void handle_datagram(size_t len)
   send_packet(buf, pkt_encode_cmd_ack(buf, sizeof(buf), seq_ack++, &ack));
 }
 
+/* Runs the crypto layer once at startup, before the handshake uses it: an
+ * ephemeral X25519 key from the RNG and an identity signature, as the
+ * Hello reply will need. Logs the identity in use and the time each step
+ * takes, never a key. Also shows the crypto's stack use in the next stack
+ * log line. */
+static void check_crypto(void)
+{
+  switch (identity_device_alg()) {
+  case IDENTITY_ALG_ED25519:
+    LOG_WARN("Link: software TEST identity key built in (LINK_TEST_KEY=1)");
+    break;
+  case IDENTITY_ALG_NONE:
+    LOG_ERROR("Link: no device identity key, can't handshake");
+    break;
+  default:
+    break;
+  }
+
+  uint8_t secret[32];
+  uint8_t public_key[32];
+  uint8_t sig[IDENTITY_SIG_LEN];
+  rng_result_t rng = rng_fill(secret, sizeof(secret));
+  if (rng != RNG_OK) {
+    LOG_ERROR("Link: RNG error %u", (unsigned)rng);
+    return;
+  }
+
+  uint32_t t0 = osKernelGetTickCount();
+  crypto_x25519_public_key(public_key, secret);
+  crypto_wipe(secret, sizeof(secret));
+  uint32_t t1 = osKernelGetTickCount();
+  bool signed_ok = identity_device_sign(sig, public_key, sizeof(public_key));
+  uint32_t t2 = osKernelGetTickCount();
+  /* Only read by LOG, which FW_SYSVIEW=0 removes */
+  (void)t0;
+  (void)t1;
+  (void)t2;
+
+  if (signed_ok) {
+    LOG("Link: crypto check OK, X25519 key %u ms, signature %u ms",
+        t1 - t0, t2 - t1);
+  } else {
+    LOG("Link: crypto check, X25519 key %u ms, no signature", t1 - t0);
+  }
+}
+
 /* lwIP's EthLink thread polls the PHY and sets the netif's link flag. Reading
  * one flag byte from another task is safe: at worst it's a poll late. */
 bool link_ethernet_up(void)
@@ -180,6 +229,7 @@ void link_run(void)
   open_socket();
   LOG("Link: UDP port %u, ground station %u.%u.%u.%u", LINK_UDP_PORT,
       LINK_GS_IP0, LINK_GS_IP1, LINK_GS_IP2, LINK_GS_IP3);
+  check_crypto();
 
   uint32_t dropped = 0u;
   (void)dropped;   /* only read by LOG_WARN, which FW_SYSVIEW=0 removes */

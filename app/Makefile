@@ -13,6 +13,10 @@
 #                  0, the default, builds none. See app/inc/atecc_probe.h
 #   CAN_SMOKE=1    run the CAN smoke test in canOpenTask; it never returns.
 #                  0, the default, builds none. See app/inc/can_smoke.h
+#   LINK_TEST_KEY=0  build without the STM32's software test identity key,
+#                  so it can't complete a link handshake. 1, the default
+#                  until Slice 8, builds it in from keys/. See
+#                  app/inc/identity.h
 # Changing a setting rebuilds everything; see documentation/build_system.md.
 #
 # See documentation/build_system.md.
@@ -57,6 +61,19 @@ ifeq ($(FW_SYSVIEW),1)
   endif
 endif
 
+# --- Monocypher ---------------------------------------------------------------
+
+# The link's cryptography. The optional file has the RFC 8032 Ed25519 and
+# SHA-512 functions; see documentation/link_security.md#libraries.
+MONO     := $(ROOT)/vendors/loupvaillant/monocypher/src
+MONO_SRC := $(MONO)/monocypher.c $(MONO)/optional/monocypher-ed25519.c
+MONO_INC := -I$(MONO) -I$(MONO)/optional
+
+MONO_MISSING := $(filter-out $(wildcard $(MONO_SRC)),$(MONO_SRC))
+ifneq ($(MONO_MISSING),)
+  $(error Monocypher missing: $(MONO_MISSING). Run: git submodule update --init)
+endif
+
 # --- Firmware version -----------------------------------------------------------
 
 # FW_VERSION comes from `git describe`, written to a generated header that
@@ -74,8 +91,8 @@ $(shell mkdir -p $(GEN) && \
 
 APP_C := $(wildcard $(ROOT)/app/src/*.c)
 
-SRCS     := $(CUBE_C) $(APP_C) $(SEGGER_SRC) $(CUBE_ASM)
-INCLUDES := $(CUBE_INC) -I$(ROOT)/app/inc -I$(GEN) $(SEGGER_INC)
+SRCS     := $(CUBE_C) $(APP_C) $(MONO_SRC) $(SEGGER_SRC) $(CUBE_ASM)
+INCLUDES := $(CUBE_INC) -I$(ROOT)/app/inc -I$(GEN) $(MONO_INC) $(SEGGER_INC)
 LDSCRIPT_FILE := $(CUBE_LDSCRIPT)
 
 # Defines for every file, CubeMX's included: FreeRTOSConfig.h, main.c and
@@ -94,7 +111,34 @@ FW_DEFS     += -DATECC_PROBE=$(ATECC_PROBE)
 CAN_SMOKE ?= 0
 FW_DEFS   += -DCAN_SMOKE=$(CAN_SMOKE)
 
+# The STM32's software test identity key: on until Slice 8 moves the key
+# into the ATECC608B, and off in the release build
+LINK_TEST_KEY ?= 1
+FW_DEFS       += -DLINK_TEST_KEY=$(LINK_TEST_KEY)
+
 include $(ROOT)/mk/common.mk
+
+# --- Link keys ----------------------------------------------------------------
+
+# keys/ comes from `make keys`. The header holds the ground station's public
+# key, plus the device's test seed when LINK_TEST_KEY=1; see
+# tools/keys/gen_key_header.py. It's rebuilt when a key file or the flags
+# change, so switching LINK_TEST_KEY adds or drops the seed.
+KEYS := $(ROOT)/keys
+KEY_FILES := $(KEYS)/ground.pub \
+             $(if $(filter 1,$(LINK_TEST_KEY)),$(KEYS)/device_test.seed)
+KEY_GEN   := $(ROOT)/tools/keys/gen_key_header.py
+
+$(GEN)/link_keys.h: $(KEY_FILES) $(KEY_GEN) $(FW_FLAGS_FILE)
+	python3 $(KEY_GEN) $(KEYS) $@ \
+	  $(if $(filter 1,$(LINK_TEST_KEY)),--device-test-key)
+
+$(KEYS)/%:
+	@echo "$@ missing: run \`make keys\` from the repo root"; exit 1
+
+# Only identity.c includes it. Stated here, because on a first build there
+# are no dependency files yet to tell make.
+$(OBJDIR)/app/src/identity.c.o: $(GEN)/link_keys.h
 
 # Stricter warnings for our own code only. The HAL, lwIP and SEGGER code
 # produce many -Wextra warnings that ours would get lost among.

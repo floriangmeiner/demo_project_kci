@@ -6,8 +6,19 @@ session, and how every packet after that is protected. This extends
 
 ## Status
 
-Design agreed Dec 4, 2026, for Slice 3; see [Decisions](#decisions). Nothing
-here is implemented yet.
+Design agreed Dec 4, 2026, for Slice 3; see [Decisions](#decisions).
+
+Implemented so far, from Dec 7: the firmware's crypto layer, which the
+handshake will build on.
+
+- `app/src/rng.c` and `rng_hw.c`: random bytes from the hardware RNG, with
+  its error flags checked; see [The RNG](#the-rng).
+- `app/src/identity.c`: the device's signature and the check of the ground
+  station's, behind the interface Slice 8 keeps; see [Keys](#keys).
+- Monocypher built into the firmware, and the key header generated from
+  `keys/`; see [Link keys](build_system.md#link-keys).
+
+The handshake and the secured packets aren't implemented yet.
 
 ## Goals
 
@@ -74,8 +85,19 @@ shows the timing, including restarts, lost packets and attacks.
   `.pub`. `.gitignore` excludes `keys/`, and the private `.seed` files are
   readable by their owner only. It keeps existing keys unless given
   `FORCE=1`, because a new key means reflashing the firmware and restarting
-  the ground station together. A generated header carries the keys into the
-  firmware. CI generates throwaway keys of its own.
+  the ground station together. CI generates throwaway keys of its own.
+- **A generated header carries them into the firmware.**
+  `tools/keys/gen_key_header.py` writes the ground station's public key, and
+  the device's test seed only when `LINK_TEST_KEY=1`, into
+  `build/app/gen/link_keys.h`; see [Link
+  keys](build_system.md#link-keys).
+- **One interface for the device's signature.** The handshake calls
+  `identity_device_alg()` for the Hello reply's algorithm byte and
+  `identity_device_sign()` for the signature, and checks the ground
+  station's with `identity_ground_verify()`; see `app/inc/identity.h`. In
+  Slice 8 only `identity.c` changes. The test key's 64-byte secret form is
+  derived from the seed for each signature and wiped after, rather than
+  kept in RAM between handshakes.
 - The memory and lifetime of each key are in
   [system_memory.md](system_memory.md).
 
@@ -396,6 +418,31 @@ the same counters for what it receives. The new Status layout goes in
 - Compare MACs with `crypto_verify32`, which takes the same time whatever the
   bytes.
 
+## The RNG
+
+The ephemeral keys come from the STM32's hardware RNG, through `rng_fill()`
+in `app/src/rng.c`:
+
+- **It reads the registers itself.** `HAL_RNG_GenerateRandomNumber()` only
+  waits for data ready; it never looks at the seed or clock error flags.
+  `rng_hw.c` checks them before taking each word, and again after reading
+  it, because a word made while an error was raised can't be trusted
+  either. See
+  [known_issues.md](known_issues.md#hal-rng-polling-ignores-the-rng-error-flags).
+- **Any error gives nothing.** On a seed error, a clock error, no data
+  within 2 ms, or the same 32-bit word twice in a row, `rng_fill()` zeroes
+  the whole buffer, restarts the RNG and returns the error. The handshake
+  then stops, as step 3 of [What each side does](#what-each-side-does)
+  says. It doesn't retry: the ground station's next Hello does.
+- **The repeated word check** is the continuous test FIPS 140-2 asked for,
+  within each call only, so no random word is kept after the call. A
+  healthy RNG fails it once in 2^32 words, which costs one handshake.
+- **It's counted.** `rng_error_count()` gives the errors since boot, for the
+  logs and the failed-handshake counter.
+
+At startup, `linkTask` draws an X25519 key and makes one identity signature
+as a check, and logs how long each takes; it logs no key.
+
 ## Background: SIGMA
 
 The handshake follows SIGMA, a family of authenticated key exchanges that
@@ -508,7 +555,9 @@ functions from the optional file. The Slice 4 bootloader uses the same ones.
   Python sides must both reproduce them.
 - **Negative tests:** a bit flipped in each handshake field, a swapped
   ephemeral key, a replayed Finish, a replayed and a reordered secured
-  packet, an unencrypted command, an RNG error.
+  packet, an unencrypted command, an RNG error. The RNG wrapper's own
+  errors are tested since Dec 7, with a fake RNG; see [Firmware crypto
+  tests](build_system.md#firmware-crypto-tests).
 - **Nonces never repeat:** the sender's sequence number only goes up, and the
   session ends before it could wrap.
 
