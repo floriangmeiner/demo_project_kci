@@ -604,6 +604,11 @@ Wireshark shows only ciphertext. Record clips.
       fixed; see [Background:
       SIGMA](documentation/link_security.md#background-sigma). Then
       ChaCha20-Poly1305 with 64-bit sequence numbers for replay protection.
+      Dec 7: the handshake is written and tested on both ends
+      (`app/src/link_handshake.c`, `kepler_ground/handshake.py`), against
+      shared vectors; see [Handshake
+      tests](documentation/build_system.md#handshake-tests). Still to do:
+      run it in `linkTask` and the daemon, then the secured packets.
 - [ ] Use the hardware RNG for keys and check its error flags. Derive each AEAD
       nonce from the sequence number and never repeat one. The RNG part is
       done (Dec 7): `app/src/rng.c`, which zeroes its output and restarts
@@ -640,6 +645,9 @@ Wireshark shows only ciphertext. Record clips.
   tests pass. At startup `linkTask` makes an X25519 key and a signature
   and logs how long each takes; not yet run on the board. A fresh clone now
   needs `make keys` before the first `make`.
+- Dec 7: the handshake's code and shared vectors are in, 15 C and 19 Python
+  tests. The unknown APID example in the packet vectors moved from `0x030`,
+  now Hello, to `0x040`.
 
 ## Slice 4 (week of Dec 14): Signed Boot
 

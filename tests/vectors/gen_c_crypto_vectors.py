@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Generates a C header from crypto_primitives.json for the C unit tests.
+"""Generates a C header from a JSON vector file for the C unit tests.
 
     python3 gen_c_crypto_vectors.py crypto_primitives.json out.h
+    python3 gen_c_crypto_vectors.py link_handshake.json out.h
 
 Run by tests/unit/Makefile. Standard library only, so the C tests need no
 Python packages.
@@ -10,6 +11,8 @@ Each list in the JSON becomes an array of structs, one field per hex string
 (a pointer and a length) plus any integers, so the C tests loop over them.
 """
 import json
+import os
+import re
 import sys
 
 
@@ -64,11 +67,14 @@ def main(src, dst):
     with open(src, encoding="utf-8") as f:
         v = json.load(f)
 
+    # The include guard comes from the output's name, so two generated
+    # headers can be included together
+    guard = re.sub(r"\W", "_", os.path.basename(dst)).upper()
     out = [
-        "/* Generated from tests/vectors/crypto_primitives.json by",
+        f"/* Generated from tests/vectors/{os.path.basename(src)} by",
         " * gen_c_crypto_vectors.py. Don't edit: edit the JSON file. */",
-        "#ifndef CRYPTO_PRIMITIVES_VECTORS_H",
-        "#define CRYPTO_PRIMITIVES_VECTORS_H",
+        f"#ifndef {guard}",
+        f"#define {guard}",
         "",
         "#include <stddef.h>",
         "#include <stdint.h>",
@@ -77,7 +83,7 @@ def main(src, dst):
     for key, items in v.items():
         if not key.startswith("_"):
             section(out, key, items)
-    out.append("#endif /* CRYPTO_PRIMITIVES_VECTORS_H */")
+    out.append(f"#endif /* {guard} */")
     with open(dst, "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
 

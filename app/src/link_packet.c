@@ -6,8 +6,8 @@
  */
 #include "link_packet.h"
 
-#define PRIMARY_LEN     6u
-#define SECONDARY_LEN   4u
+#define PRIMARY_LEN     PKT_PRIMARY_LEN
+#define SECONDARY_LEN   PKT_SECONDARY_LEN
 #define MIN_LEN         (PRIMARY_LEN + 1u)
 
 #define TYPE_TM         0u
@@ -35,10 +35,9 @@ static uint16_t get_u16(const uint8_t *p)
   return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
 }
 
-/* Writes the primary header of a TM packet of total_len bytes, which always
- * has a secondary header, then the secondary header itself. */
-static void put_tm_headers(uint8_t *buf, uint16_t apid, uint16_t seq,
-                           size_t total_len, uint32_t uptime_ms)
+/* A TM packet always has a secondary header */
+void pkt_put_tm_headers(uint8_t *buf, uint16_t apid, uint16_t seq,
+                        size_t total_len, uint32_t uptime_ms)
 {
   put_u16(&buf[0], (uint16_t)((TYPE_TM << 12) | (1u << 11) |
                               (apid & APID_MASK)));
@@ -53,7 +52,7 @@ size_t pkt_encode_status(uint8_t *buf, size_t cap, uint16_t seq,
   if (cap < PKT_STATUS_LEN) {
     return 0;
   }
-  put_tm_headers(buf, PKT_APID_STATUS, seq, PKT_STATUS_LEN,
+  pkt_put_tm_headers(buf, PKT_APID_STATUS, seq, PKT_STATUS_LEN,
                  status->uptime_ms);
   uint8_t *d = &buf[PRIMARY_LEN + SECONDARY_LEN];
   d[0] = status->inputs;
@@ -69,7 +68,7 @@ size_t pkt_encode_cmd_ack(uint8_t *buf, size_t cap, uint16_t seq,
   if (cap < PKT_CMD_ACK_LEN) {
     return 0;
   }
-  put_tm_headers(buf, PKT_APID_CMD_ACK, seq, PKT_CMD_ACK_LEN,
+  pkt_put_tm_headers(buf, PKT_APID_CMD_ACK, seq, PKT_CMD_ACK_LEN,
                  ack->uptime_ms);
   uint8_t *d = &buf[PRIMARY_LEN + SECONDARY_LEN];
   put_u16(&d[0], (uint16_t)(ack->tc_apid & APID_MASK));
@@ -78,7 +77,8 @@ size_t pkt_encode_cmd_ack(uint8_t *buf, size_t cap, uint16_t seq,
   return PKT_CMD_ACK_LEN;
 }
 
-bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
+bool pkt_check_tc_frame(const uint8_t *buf, size_t len, uint16_t *apid,
+                        uint16_t *seq)
 {
   /* 2: room for a primary header and one data byte */
   if (len < MIN_LEN) {
@@ -102,9 +102,26 @@ bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
     return false;
   }
 
+  *apid = (uint16_t)(id & APID_MASK);
+  *seq = (uint16_t)(seq_ctl & SEQ_MASK);
+  return true;
+}
+
+bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
+{
+  uint16_t apid;
+  uint16_t seq;
+  if (!pkt_check_tc_frame(buf, len, &apid, &seq)) {
+    return false;
+  }
+  /* The handshake has its own checks, and no acknowledgements */
+  if (apid == PKT_APID_HELLO || apid == PKT_APID_FINISH) {
+    return false;
+  }
+
   /* From here on, every packet is acknowledged */
-  tc->apid = (uint16_t)(id & APID_MASK);
-  tc->seq = (uint16_t)(seq_ctl & SEQ_MASK);
+  tc->apid = apid;
+  tc->seq = seq;
   tc->mask = 0;
   tc->value = 0;
 

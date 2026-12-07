@@ -65,6 +65,19 @@ $(OUT)/test_identity: test_identity.c $(ROOT)/app/src/identity.c \
 	$(HOST_CC) $(CFLAGS) -Ifixtures -DLINK_TEST_KEY=1 $(filter %.c,$^) \
 	  $(LDFLAGS) -o $@
 
+# The handshake against link_handshake.json, with identity.c and the same
+# RFC 8032 keys as test_identity
+$(OUT)/test_link_handshake: test_link_handshake.c \
+               $(ROOT)/app/src/link_handshake.c \
+               $(ROOT)/app/inc/link_handshake.h \
+               $(ROOT)/app/src/link_packet.c $(ROOT)/app/inc/link_packet.h \
+               $(ROOT)/app/src/identity.c fixtures/link_keys.h \
+               $(MONO)/monocypher.c $(MONO)/optional/monocypher-ed25519.c \
+               $(GEN)/link_handshake_vectors.h $(UNITY)/unity.c Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(CFLAGS) -Ifixtures -DLINK_TEST_KEY=1 $(filter %.c,$^) \
+	  $(LDFLAGS) -o $@
+
 # The shared test vectors, which the Python tests read too, as C headers
 $(GEN)/link_protocol_vectors.h: $(VEC)/link_protocol.json \
                                 $(VEC)/gen_c_vectors.py
@@ -73,5 +86,10 @@ $(GEN)/link_protocol_vectors.h: $(VEC)/link_protocol.json \
 
 $(GEN)/crypto_primitives_vectors.h: $(VEC)/crypto_primitives.json \
                                    $(VEC)/gen_c_crypto_vectors.py
+	@mkdir -p $(@D)
+	python3 $(VEC)/gen_c_crypto_vectors.py $< $@
+
+$(GEN)/link_handshake_vectors.h: $(VEC)/link_handshake.json \
+                                 $(VEC)/gen_c_crypto_vectors.py
 	@mkdir -p $(@D)
 	python3 $(VEC)/gen_c_crypto_vectors.py $< $@

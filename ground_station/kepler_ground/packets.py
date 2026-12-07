@@ -15,12 +15,23 @@ APID_STATUS = 0x010       # TM
 APID_SET_OUTPUTS = 0x020  # TC
 APID_CMD_ACK = 0x021      # TM
 APID_KEEPALIVE = 0x022    # TC
+APID_HELLO = 0x030        # TC, handshake
+APID_HELLO_REPLY = 0x031  # TM, handshake
+APID_FINISH = 0x032       # TC, handshake
 
 # Whole packet sizes, headers included
 STATUS_LEN = 16
 SET_OUTPUTS_LEN = 8
 CMD_ACK_LEN = 15
 KEEPALIVE_LEN = 7
+HELLO_LEN = 39
+HELLO_REPLY_LEN = 139
+FINISH_LEN = 102
+
+# Handshake field sizes; see documentation/link_security.md#handshake
+KEY_LEN = 32
+SIG_LEN = 64
+MAC_LEN = 32
 
 # Inputs, Outputs, Mask and Value: the CAN module's I/O 1 to 6, as bits 0x01
 # to 0x20
@@ -70,6 +81,19 @@ class CmdAck:
     result: Result
 
 
+@dataclass(frozen=True)
+class HelloReply:
+    """The STM32's answer to a Hello. raw is the whole packet, which goes
+    into the handshake transcript."""
+    seq: int
+    uptime_ms: int
+    alg: int
+    ephemeral_key: bytes
+    signature: bytes
+    mac: bytes
+    raw: bytes
+
+
 class Discard(Exception):
     """A received datagram failed a check and must be dropped.
 
@@ -106,12 +130,39 @@ def encode_keepalive(seq: int) -> bytes:
     return _tc(APID_KEEPALIVE, seq, b"\x00")
 
 
+def encode_hello(seq: int, suite: int, ephemeral_key: bytes) -> bytes:
+    """Hello: the Suite and the ground's ephemeral X25519 public key."""
+    if len(ephemeral_key) != KEY_LEN:
+        raise ValueError(f"ephemeral key is {len(ephemeral_key)} bytes")
+    return _tc(APID_HELLO, seq, bytes((suite,)) + ephemeral_key)
+
+
+def encode_finish(seq: int, signature: bytes, mac: bytes) -> bytes:
+    """Finish: the ground's signature and Finished MAC."""
+    if len(signature) != SIG_LEN or len(mac) != MAC_LEN:
+        raise ValueError("signature or MAC has the wrong length")
+    return _tc(APID_FINISH, seq, signature + mac)
+
+
+def tm_headers(apid: int, seq: int, total_len: int, uptime_ms: int) -> bytes:
+    """A TM packet's primary and secondary headers, as the STM32 writes
+    them. For tests and test vectors that play the STM32."""
+    return struct.pack(
+        ">HHHI",
+        (TYPE_TM << 12) | (1 << 11) | (apid & APID_MASK),
+        (SEQ_FLAGS_UNSEG << 14) | (seq & SEQ_MASK),
+        total_len - PRIMARY_LEN - 1,
+        uptime_ms,
+    )
+
+
 # --- Decoding TM -------------------------------------------------------------
 
-_TM_LEN = {APID_STATUS: STATUS_LEN, APID_CMD_ACK: CMD_ACK_LEN}
+_TM_LEN = {APID_STATUS: STATUS_LEN, APID_CMD_ACK: CMD_ACK_LEN,
+           APID_HELLO_REPLY: HELLO_REPLY_LEN}
 
 
-def decode_tm(data: bytes) -> Status | CmdAck:
+def decode_tm(data: bytes) -> Status | CmdAck | HelloReply:
     """Checks a datagram received by the ground station, in the spec's order
     (checks 2 to 8; the caller does check 1, the sender's address).
 
@@ -136,6 +187,14 @@ def decode_tm(data: bytes) -> Status | CmdAck:
 
     (uptime_ms,) = struct.unpack_from(">I", data, PRIMARY_LEN)
     user = data[PRIMARY_LEN + SECONDARY_LEN:]
+
+    if apid == APID_HELLO_REPLY:
+        # The handshake checks the contents: see handshake.py
+        alg = user[0]
+        eph = user[1:1 + KEY_LEN]
+        sig = user[1 + KEY_LEN:1 + KEY_LEN + SIG_LEN]
+        mac = user[1 + KEY_LEN + SIG_LEN:]
+        return HelloReply(seq, uptime_ms, alg, eph, sig, mac, bytes(data))
 
     if apid == APID_STATUS:
         inputs, outputs, accepted, rejected = struct.unpack(">BBHH", user)

@@ -8,8 +8,8 @@ session, and how every packet after that is protected. This extends
 
 Design agreed Dec 4, 2026, for Slice 3; see [Decisions](#decisions).
 
-Implemented so far, from Dec 7: the firmware's crypto layer, which the
-handshake will build on.
+Implemented so far, from Dec 7: the firmware's crypto layer, and the
+handshake on both ends, tested but not yet used on the link.
 
 - `app/src/rng.c` and `rng_hw.c`: random bytes from the hardware RNG, with
   its error flags checked; see [The RNG](#the-rng).
@@ -17,8 +17,15 @@ handshake will build on.
   station's, behind the interface Slice 8 keeps; see [Keys](#keys).
 - Monocypher built into the firmware, and the key header generated from
   `keys/`; see [Link keys](build_system.md#link-keys).
+- `app/src/link_handshake.c`: the STM32's side of the handshake, answering a
+  Hello and checking the Finish, with no I/O.
+- `ground_station/kepler_ground/handshake.py`: the ground station's side,
+  and a twin of the STM32's for the tests and test vectors.
+- `tests/vectors/link_handshake.json`: one complete handshake, which both
+  sides reproduce; see [Testing](#testing).
 
-The handshake and the secured packets aren't implemented yet.
+Not yet: `linkTask` and the daemon running the handshake, and the secured
+packets.
 
 ## Goals
 
@@ -552,7 +559,11 @@ functions from the optional file. The Slice 4 bootloader uses the same ones.
   fixed ephemeral secrets and identity keys, with the expected Hello, Hello
   reply, Finish, traffic keys and one secured packet each way. Ed25519
   signatures are deterministic, so these are fixed bytes, and the C and
-  Python sides must both reproduce them.
+  Python sides must both reproduce them. The handshake part is done (Dec 7):
+  `link_handshake.json`, with RFC 8032 identity keys and RFC 7748 section
+  6.1's ephemeral keys, so its shared secret is a published value. See
+  [Handshake tests](build_system.md#handshake-tests). The secured packets
+  come with their code.
 - **Negative tests:** a bit flipped in each handshake field, a swapped
   ephemeral key, a replayed Finish, a replayed and a reordered secured
   packet, an unencrypted command, an RNG error. The RNG wrapper's own

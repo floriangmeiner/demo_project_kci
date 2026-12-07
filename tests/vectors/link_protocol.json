@@ -39,7 +39,7 @@
   ],
 
   "stm32_reject": [
-    { "name": "unknown_apid", "bytes": "10 30 c0 08 00 01 03 01", "apid": 48, "seq": 8, "result": 1 },
+    { "name": "unknown_apid", "bytes": "10 40 c0 08 00 01 03 01", "apid": 64, "seq": 8, "result": 1 },
     { "name": "set_outputs_length_2", "bytes": "10 20 c0 09 00 02 03 01 00", "apid": 32, "seq": 9, "result": 2 },
     { "name": "set_outputs_reserved_bit", "bytes": "10 20 c0 0a 00 01 40 40", "apid": 32, "seq": 10, "result": 3 },
     { "name": "keepalive_nonzero", "bytes": "10 22 c0 05 00 00 01", "apid": 34, "seq": 5, "result": 3 },

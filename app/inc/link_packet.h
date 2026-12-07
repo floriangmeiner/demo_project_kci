@@ -21,13 +21,20 @@
 #define PKT_APID_SET_OUTPUTS  0x020u  /* TC */
 #define PKT_APID_CMD_ACK      0x021u  /* TM */
 #define PKT_APID_KEEPALIVE    0x022u  /* TC */
+#define PKT_APID_HELLO        0x030u  /* TC, handshake */
+#define PKT_APID_HELLO_REPLY  0x031u  /* TM, handshake */
+#define PKT_APID_FINISH       0x032u  /* TC, handshake */
 
 /* Whole packet sizes, headers included */
 #define PKT_STATUS_LEN        16u
 #define PKT_SET_OUTPUTS_LEN   8u
 #define PKT_CMD_ACK_LEN       15u
 #define PKT_KEEPALIVE_LEN     7u
-#define PKT_MAX_LEN           16u
+#define PKT_MAX_LEN           16u   /* of the packets above */
+
+/* Header sizes */
+#define PKT_PRIMARY_LEN       6u
+#define PKT_SECONDARY_LEN     4u   /* TM only: the uptime */
 
 /* Inputs and Outputs of Status, and Mask and Value of Set outputs: the CAN
  * module's digital inputs or outputs 1 to 6, as bits 0x01 to 0x20, the same
@@ -82,8 +89,22 @@ size_t pkt_encode_status(uint8_t *buf, size_t cap, uint16_t seq,
 size_t pkt_encode_cmd_ack(uint8_t *buf, size_t cap, uint16_t seq,
                           const pkt_cmd_ack_t *ack);
 
+/* Writes a TM packet's primary header, for a packet of total_len bytes,
+ * and its secondary header. For TM built elsewhere, such as the Hello
+ * reply in link_handshake.c. */
+void pkt_put_tm_headers(uint8_t *buf, uint16_t apid, uint16_t seq,
+                        size_t total_len, uint32_t uptime_ms);
+
+/* Checks 2 to 5 of the spec on a datagram received by the STM32: a single,
+ * unsegmented version 0 TC. Returns false if it must be discarded;
+ * otherwise sets *apid and *seq. */
+bool pkt_check_tc_frame(const uint8_t *buf, size_t len, uint16_t *apid,
+                        uint16_t *seq);
+
 /* Checks a datagram received by the STM32, in the order the spec gives
  * (checks 2 to 8; the caller does check 1, the sender's address).
+ * Handshake TCs (Hello and Finish) are discarded here: the caller routes
+ * them to link_handshake.c first, and they're never acknowledged.
  *
  * Returns false if the packet must be discarded without an acknowledgement.
  * Returns true if it passed those framing checks: tc->apid, tc->seq and

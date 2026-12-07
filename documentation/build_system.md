@@ -100,8 +100,8 @@ vendors/loupvaillant/monocypher/  Monocypher, a git submodule, for the link
 tests/unit/                 host unit tests and their Makefile
   fixtures/link_keys.h      RFC 8032 test keys in place of the generated
                             header, for test_identity.c
-tests/vectors/              link and crypto test vectors, shared by the C and
-                            Python tests
+tests/vectors/              link, crypto and handshake test vectors, shared
+                            by the C and Python tests, and their generators
 ground_station/             the ground station, in Python; see its README
 tools/debug/                flash script and Ozone project
 tools/keys/                 make_test_keys.py, run by make keys, and
@@ -241,11 +241,11 @@ checked in seconds without the board.
 
 - **One program per module.** Each `tests/unit/test_<name>.c` is linked with
   `app/src/<name>.c` and Unity, into `build/test/test_<name>`. A new test file
-  is picked up automatically. Two have rules of their own:
+  is picked up automatically. Three have rules of their own:
   `test_crypto_primitives.c` tests Monocypher itself, so it's linked with
-  Monocypher instead, and `test_identity.c` is linked with Monocypher too,
-  with `tests/unit/fixtures/link_keys.h` in place of the generated key
-  header.
+  Monocypher instead. `test_identity.c` is linked with Monocypher too, with
+  `tests/unit/fixtures/link_keys.h` in place of the generated key header,
+  and `test_link_handshake.c` with all of those and `link_packet.c`.
 - **Fakes for hardware.** A module that touches registers keeps them in a
   separate file, which the test replaces. `rng.c` holds the RNG wrapper's
   logic and `rng_hw.c` its registers, so `test_rng.c` fakes the two
@@ -329,6 +329,49 @@ Added Dec 7, with the firmware's crypto layer:
   `gen_key_header.py`: the header holds the keys' bytes, holds no seed
   without `--device-test-key`, is readable by its owner only, and a missing
   key file stops it.
+
+### Handshake tests
+
+`tests/vectors/link_handshake.json` holds one complete handshake: the Hello,
+Hello reply and Finish, the traffic keys, and the key schedule's
+intermediate values, which show where two implementations part ways. Every
+key in it is a published test key: RFC 8032 TEST 1 and TEST 2 for the
+identities, the same as `fixtures/link_keys.h`, and RFC 7748 section 6.1's
+for the ephemeral keys.
+
+`tests/vectors/gen_handshake_vectors.py` writes it from the ground
+station's `handshake.py`, so it isn't a published vector, except its shared
+secret, which is RFC 7748's. Run it by hand when the handshake changes, and
+commit the result:
+
+```bash
+uv run --project ground_station python tests/vectors/gen_handshake_vectors.py
+```
+
+`gen_c_crypto_vectors.py` turns it into
+`build/test/gen/link_handshake_vectors.h`.
+
+- `tests/unit/test_link_handshake.c` (15 tests): the C code reproduces the
+  Hello reply byte for byte, and accepts the Finish with the same keys. Any
+  flipped bit in the Finish's signature or MAC is rejected and wipes the
+  pending handshake. A replayed Finish, a recorded Finish after a new Hello,
+  a low-order ephemeral key, another Suite and a wrong length are rejected,
+  and a rejected Hello leaves the pending handshake as it was. The
+  ephemeral secret is wiped either way. The command decoder discards Hello
+  and Finish.
+- `ground_station/tests/test_handshake.py` (19 tests): the Python code
+  reproduces every value in the file, on both sides. The ground station
+  rejects any flipped bit in the Hello reply, a reply to another Hello,
+  another signature algorithm, a low-order key, and a man in the middle who
+  answers with their own identity key. The STM32's twin rejects any flipped
+  bit in the Finish, a replayed Finish and a Finish signed by another key.
+
+On Dec 7 every test passed, the C code matching the Python vector at the
+first run. Seven deliberate bugs in `link_handshake.c`, such as the wrong
+label for a key, the wrong length for `TH2`, a missing low-order check and
+a pending handshake not wiped, each made a C test fail. Of three in
+`handshake.py`, a removed algorithm check went unnoticed, because the MAC
+fails too; a test now checks the reason given.
 
 ## Compiler and linker settings
 

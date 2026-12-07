@@ -131,6 +131,9 @@ CCSDS time code (CUC or CDS), because the STM32 has no clock set to real time.
 | `0x020` | Set outputs | TC | Ground to STM32 | 8 bytes | On request |
 | `0x021` | Command acknowledgement | TM | STM32 to ground | 15 bytes | After each TC, except a valid Keep-alive |
 | `0x022` | Keep-alive | TC | Ground to STM32 | 7 bytes | Every 1 s |
+| `0x030` | Hello | TC | Ground to STM32 | 39 bytes | Starts the handshake; see [link_security.md](link_security.md#handshake) |
+| `0x031` | Hello reply | TM | STM32 to ground | 139 bytes | Answers a Hello |
+| `0x032` | Finish | TC | Ground to STM32 | 102 bytes | Completes the handshake. Not acknowledged |
 
 APID `0x7FF` is reserved by CCSDS for idle packets and MUST NOT be used. The
 other values are free for later slices, such as CANopen data in Slice 5.
@@ -253,8 +256,11 @@ acknowledgement at the first check that fails:
 5. T is the type expected in this direction: TC at the STM32, TM at the
    ground station. S matches T as defined above.
 
-After that, the STM32 acknowledges every TC except a valid Keep-alive, with a
-Result of `1`, `2` or `3` if a later check fails:
+After that, Hello (`0x030`) and Finish (`0x032`) go to the handshake, which
+makes its own checks and never acknowledges them; see
+[link_security.md](link_security.md#what-each-side-does). The STM32
+acknowledges every other TC except a valid Keep-alive, with a Result of `1`,
+`2` or `3` if a later check fails:
 
 6. The APID is known for this direction.
 7. Data length matches the APID.
@@ -316,11 +322,13 @@ ms, for the Set outputs above, Result 0.
 
 | Bytes | Result |
 | ----- | ------ |
-| `10 30 c0 08 00 01 03 01` | 1: unknown APID `0x030` |
+| `10 40 c0 08 00 01 03 01` | 1: unknown APID `0x040` |
 | `10 20 c0 09 00 02 03 01 00` | 2: Data length 2 for Set outputs |
 | `10 20 c0 0a 00 01 40 40` | 3: reserved bit set in Mask and Value |
 | `10 22 c0 05 00 00 01` | 3: Keep-alive's reserved byte isn't 0 |
 | `10 22 c0 06 00 01 00 00` | 2: Data length 1 for Keep-alive |
+
+Until Dec 7 the unknown APID example was `0x030`, which is now Hello.
 
 **Packets the ground station MUST discard:**
 
