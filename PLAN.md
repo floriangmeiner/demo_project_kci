@@ -505,7 +505,8 @@ Slice 5.
       queues; see [middleware_RTOS.md](documentation/middleware_RTOS.md).
       Stacks measured on Dec 3 from the high-water marks `trace.c` logs every
       60 s: every thread has at least 50% free, so no sizes changed.
-      `linkTask` is measured again once Slice 3's handshake runs.
+      `linkTask` measured again on Dec 9 with the handshake running: 593
+      of 2048 words used, 71% free, so its size stays.
   - `defaultTask`: starts lwIP, then stays as the supervisor: heartbeat LED,
     heap samples, and the status and stack log lines.
   - `canOpenTask`: reads the module's inputs and applies output commands,
@@ -597,7 +598,7 @@ Wireshark shows only ciphertext. Record clips.
       dependency. Since Dec 7 the firmware builds Monocypher too, and a
       generated header carries the keys in; see [Link
       keys](documentation/build_system.md#link-keys).
-- [ ] Implement the handshake, following SIGMA's sign-and-MAC pattern, which
+- [x] Implement the handshake, following SIGMA's sign-and-MAC pattern, which
       TLS 1.3 and IKEv2 also follow: ephemeral X25519 key exchange, with each
       side signing the transcript with its pinned key and sending a Finished
       MAC. SIGMA-I's identity hiding is left out, because both identities are
@@ -607,27 +608,35 @@ Wireshark shows only ciphertext. Record clips.
       Dec 7: the handshake is written and tested on both ends
       (`app/src/link_handshake.c`, `kepler_ground/handshake.py`), against
       shared vectors; see [Handshake
-      tests](documentation/build_system.md#handshake-tests). Still to do:
-      run it in `linkTask` and the daemon, then the secured packets.
-- [ ] Use the hardware RNG for keys and check its error flags. Derive each AEAD
+      tests](documentation/build_system.md#handshake-tests). Dec 9: the
+      secured packets too (`link_secure.c`, `secure.py`), and both run in
+      `linkTask` and the daemon, tested against a fake STM32 on the PC
+      and on the board (Dec 9).
+- [x] Use the hardware RNG for keys and check its error flags. Derive each AEAD
       nonce from the sequence number and never repeat one. The RNG part is
       done (Dec 7): `app/src/rng.c`, which zeroes its output and restarts
       the RNG on any error; see [The
-      RNG](documentation/link_security.md#the-rng). The nonces come with
-      the secured packets.
+      RNG](documentation/link_security.md#the-rng). The nonces are done
+      too (Dec 9): `link_secure.c` builds each from the sender's sequence
+      number, and refuses to send number 2^64 - 1. Run on the board on
+      Dec 9.
 - [x] Put device identity signing behind a small interface, and use a software
       Ed25519 test key, so the ATECC608 can be swapped in in Slice 8. Done
       Dec 7: `app/inc/identity.h`, with the test key built in only when
       `LINK_TEST_KEY=1`, the default until Slice 8.
-- [ ] Add encryption and authentication to the daemon, and carry the `set`
-      command over the encrypted link.
+- [x] Add encryption and authentication to the daemon, and carry the `set`
+      command over the encrypted link. Dec 9: done and tested against a
+      fake STM32 that runs the real handshake; `set` needs a session.
+      `on`, `off` and `watch` work on the board (Dec 9).
 - [ ] Add security counters to telemetry and show them in the terminal stream
       (0.5 day): bad tags, replays and failed handshakes.
 - [ ] Add crypto test coverage (0.5 day): published test vectors (RFC 8439, RFC
       7748, RFC 8032), nonces never repeating, and an injected RNG error
       stopping key generation. The published vectors are done (Dec 5): see
       [Crypto test vectors](documentation/build_system.md#crypto-test-vectors).
-      The nonce and RNG tests come with the code they test.
+      Nonces never repeating is tested on both ends (Dec 9). Still to do:
+      an injected RNG error stopping a handshake in `linkTask`; `rng.c`'s
+      own errors are tested.
 - [ ] Build the attacker tool on the Pi 5 (0.5 day): one Python UDP proxy
       between the STM32 and the daemon, with `replay`, `flip-bit` and
       `swap-key` modes.
@@ -648,6 +657,18 @@ Wireshark shows only ciphertext. Record clips.
 - Dec 7: the handshake's code and shared vectors are in, 15 C and 19 Python
   tests. The unknown APID example in the packet vectors moved from `0x030`,
   now Hello, to `0x040`.
+- Dec 9: secured packets, and the link secured end to end in the firmware
+  and the daemon. The STM32 sends nothing but Hello replies until a
+  handshake completes, and drops any TC but Hello and Finish that isn't
+  secured. The daemon sends a Hello every 2 s until a session is up, and
+  ends the session after 1.5 s without a Status. 14 new C tests, 17 new
+  Python tests for the secured packets, and the daemon's tests now run
+  the real handshake.
+- Dec 9, on the board: the STM32 answers a Hello in 50 ms (X25519 key
+  15 ms, signature 14 ms), and the session starts 24 ms later. It comes back
+  about 2.5 s after a reset. `on`, `off` and `watch` work, and a `tcpdump`
+  capture shows only the headers in the clear. `linkTask` uses 593 of its
+  2048 words of stack.
 
 ## Slice 4 (week of Dec 14): Signed Boot
 

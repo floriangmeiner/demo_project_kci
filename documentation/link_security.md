@@ -8,8 +8,23 @@ session, and how every packet after that is protected. This extends
 
 Design agreed Dec 4, 2026, for Slice 3; see [Decisions](#decisions).
 
-Implemented so far, from Dec 7: the firmware's crypto layer, and the
-handshake on both ends, tested but not yet used on the link.
+Implemented on both ends, Dec 7 to 9, tested on the PC, and run on the board
+on Dec 9:
+
+- The STM32 makes an X25519 key in 15 ms and a signature in 14 ms, and
+  answers a Hello in 50 ms. The session starts 24 ms later, when the Finish
+  checks out.
+- After a reset, the daemon's Hellos go unanswered until the STM32 has
+  booted, and the session is back about 2.5 s after the reset.
+- `on`, `off` and `watch` work over the secured link.
+- A `tcpdump` capture shows secured Status packets of 40 bytes every 500 ms
+  and secured Keep-alives of 31 bytes every second. The 14 bytes of headers
+  are readable and the rest is ciphertext; see [What an eavesdropper
+  sees](#what-an-eavesdropper-sees).
+- The free heap stays at 10,664 bytes, so the handshake doesn't use the
+  heap.
+
+What the code does:
 
 - `app/src/rng.c` and `rng_hw.c`: random bytes from the hardware RNG, with
   its error flags checked; see [The RNG](#the-rng).
@@ -21,11 +36,17 @@ handshake on both ends, tested but not yet used on the link.
   Hello and checking the Finish, with no I/O.
 - `ground_station/kepler_ground/handshake.py`: the ground station's side,
   and a twin of the STM32's for the tests and test vectors.
+- `app/src/link_secure.c` and `kepler_ground/secure.py`: the secured
+  packets, wrapping and unwrapping plain ones, so the packet code stays as
+  it was.
 - `tests/vectors/link_handshake.json`: one complete handshake, which both
-  sides reproduce; see [Testing](#testing).
+  sides reproduce, and secured packets each way under its keys; see
+  [Testing](#testing).
+- `app/src/link.c` and the daemon run it all: the session lifetime below,
+  the 500 ms Hello limit, and the refusal of plain commands.
 
-Not yet: `linkTask` and the daemon running the handshake, and the secured
-packets.
+Not yet: the [counters](#counters) in Status (logged only, on the STM32;
+in `kepler-ground status`, on the ground), and the attacker tool.
 
 ## Goals
 
@@ -237,6 +258,27 @@ packet can still be routed and counted, but it's authenticated.
   sequence numbers without sharing a nonce.
 - **The 14-bit sequence count stays** in the primary header and keeps its job
   of spotting lost packets and matching acknowledgements.
+
+### What an eavesdropper sees
+
+The primary header and the sequence number are associated data: they're
+authenticated but not encrypted. So someone watching the network can't read
+the inputs, outputs, uptime or counters, or change anything without failing
+the tag, but they can still see:
+
+- the kind of each packet, from its APID and its length;
+- when packets are sent, and how many;
+- both sequence numbers.
+
+So a watcher can tell when a command is sent, but not what it does. Hiding
+that would need padding and cover traffic, which this demo doesn't need. A
+capture on the board on Dec 9 shows exactly this. A secured Status, for
+example:
+
+```text
+08 10 c3 2b 00 21 | 00 00 00 00 00 00 03 2b | 1d ad fa ... | ... 86 a9 f7 83
+primary header    | sequence number 811     | ciphertext  | tag
+```
 
 ### Receiving a secured packet
 
@@ -563,7 +605,8 @@ functions from the optional file. The Slice 4 bootloader uses the same ones.
   `link_handshake.json`, with RFC 8032 identity keys and RFC 7748 section
   6.1's ephemeral keys, so its shared secret is a published value. See
   [Handshake tests](build_system.md#handshake-tests). The secured packets
-  come with their code.
+  each way are done too (Dec 9), including one with a sequence number above
+  2^32.
 - **Negative tests:** a bit flipped in each handshake field, a swapped
   ephemeral key, a replayed Finish, a replayed and a reordered secured
   packet, an unencrypted command, an RNG error. The RNG wrapper's own

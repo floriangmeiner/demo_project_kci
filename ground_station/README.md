@@ -17,9 +17,10 @@ Each module has one job, and only `link.py` touches the network:
 | Module | Job |
 | ------ | --- |
 | `kepler_ground/packets.py` | Encodes TCs and decodes and checks TM. No I/O. The Python twin of `app/src/link_packet.c`. |
-| `kepler_ground/handshake.py` | The link handshake's key schedule and both sides of it, the ground station's and, for the tests, the STM32's. No I/O. Not used by the daemon yet. See [link_security.md](../documentation/link_security.md#handshake) |
-| `kepler_ground/link.py` | The UDP socket to the STM32, the sequence counts, and receive check 1 (the sender's address) |
-| `kepler_ground/daemon.py` | Sends a Keep-alive every second, keeps the latest Status, notices when the STM32 goes quiet, and answers the CLI |
+| `kepler_ground/handshake.py` | The link handshake's key schedule and both sides of it, the ground station's and, for the tests, the STM32's. No I/O. See [link_security.md](../documentation/link_security.md#handshake) |
+| `kepler_ground/secure.py` | Secured packets: wraps a plain packet in ChaCha20-Poly1305 and unwraps it, refusing a bad tag or a replay. No I/O. The Python twin of `app/src/link_secure.c` |
+| `kepler_ground/link.py` | The UDP socket to the STM32, the sequence counts, receive check 1 (the sender's address), and the session that secures every packet but the handshake's |
+| `kepler_ground/daemon.py` | Runs the handshake, sends a Keep-alive every second in a session, keeps the latest Status, ends the session when the STM32 goes quiet, and answers the CLI |
 | `kepler_ground/control.py` | The local control socket between the CLI and the daemon |
 | `kepler_ground/watch.py` | Turns the daemon's stream of Status events into `watch` lines. No I/O. |
 | `kepler_ground/cli.py` | The `kepler-ground` command |
@@ -28,7 +29,10 @@ Each module has one job, and only `link.py` touches the network:
 kepler-ground status ─┐
 kepler-ground on 1  ──┼── control socket ──▶ daemon ── UDP 5005 ──▶ STM32
 kepler-ground off 1 ──┘   (Unix, JSON)         │
-                                                └── Keep-alive every 1 s
+                                                ├── Hello every 2 s, until
+                                                │   a session is up
+                                                └── Keep-alive every 1 s,
+                                                    in a session
 ```
 
 Only the daemon opens UDP port 5005, so the CLI can run any number of times
@@ -56,25 +60,35 @@ and then `kepler-ground` runs directly.
 
 ## Use
 
+The daemon needs the link's keys: run `make keys` once, from the repo root.
+It reads `keys/ground.seed` and `keys/device_test.pub`, or another
+directory with `daemon --keys DIR`. The STM32 must be built with the same
+keys, so after `make keys FORCE=1`, reflash it too.
+
 Start the daemon in one terminal and leave it running:
 
 ```sh
 uv run kepler-ground daemon
 ```
 
-It logs the STM32 being found or lost, input and output changes, and every
-command acknowledgement. Then, from another terminal:
+It sends a Hello every 2 s until the STM32 answers, then logs `Session
+started`. Every packet after that is encrypted and authenticated; see
+[link_security.md](../documentation/link_security.md). It logs the STM32
+being found or lost, the session ending, input and output changes, every
+command acknowledgement, and every refused packet. Then, from another
+terminal:
 
 | Command | Does |
 | ------- | ---- |
-| `uv run kepler-ground status` | Shows the latest Status: inputs, outputs, command counts, uptime |
+| `uv run kepler-ground status` | Shows the latest Status: inputs, outputs, command counts, uptime; and the session, with failed handshakes, bad tags and replays |
 | `uv run kepler-ground watch` | Prints one line per Status as it arrives, until Ctrl-C |
 | `uv run kepler-ground on 1 3` | Turns outputs 1 and 3 on |
 | `uv run kepler-ground off 3` | Turns output 3 off |
 | `uv run kepler-ground set 0x05 0x01` | Set outputs with a raw mask and value |
 
 `on`, `off` and `set` wait up to 1 s for the STM32's acknowledgement, and exit
-with status 1 if it rejects the command or doesn't answer.
+with status 1 if it rejects the command or doesn't answer, or if there's
+no session.
 
 The STM32 logs its side, such as `Link: ground station found` and each
 command it carries out, to SystemView's Terminal window while SystemView is
@@ -132,6 +146,8 @@ make test           # from the repo root: the C tests, then these
   `cryptography` against published vectors and `handshake.py` against
   [tests/vectors/link_handshake.json](../tests/vectors/link_handshake.json),
   the same files as the C tests.
-- `tests/test_daemon.py` runs the daemon against a fake STM32 on localhost.
-  The fake uses 127.0.0.2, so a datagram from 127.0.0.1 tests the address
-  check.
+- `tests/test_secure.py` checks `secure.py` against the secured packets in
+  the same file.
+- `tests/test_daemon.py` runs the daemon against a fake STM32 on localhost,
+  which does the real handshake and secures its packets. The fake uses
+  127.0.0.2, so a datagram from 127.0.0.1 tests the address check.

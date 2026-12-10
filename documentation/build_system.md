@@ -245,7 +245,8 @@ checked in seconds without the board.
   `test_crypto_primitives.c` tests Monocypher itself, so it's linked with
   Monocypher instead. `test_identity.c` is linked with Monocypher too, with
   `tests/unit/fixtures/link_keys.h` in place of the generated key header,
-  and `test_link_handshake.c` with all of those and `link_packet.c`.
+  `test_link_handshake.c` with all of those and `link_packet.c`, and
+  `test_link_secure.c` with Monocypher and the handshake vectors.
 - **Fakes for hardware.** A module that touches registers keeps them in a
   separate file, which the test replaces. `rng.c` holds the RNG wrapper's
   logic and `rng_hw.c` its registers, so `test_rng.c` fakes the two
@@ -372,6 +373,34 @@ label for a key, the wrong length for `TH2`, a missing low-order check and
 a pending handshake not wiped, each made a C test fail. Of three in
 `handshake.py`, a removed algorithm check went unnoticed, because the MAC
 fails too; a test now checks the reason given.
+
+### Secured packet tests
+
+The `secured` list in `link_handshake.json` holds four packets under the
+handshake vector's session keys: a Status and a Command acknowledgement
+under `tm_key`, and a Set outputs and a Keep-alive under `tc_key`. The
+Keep-alive's sequence number is 2^40 + 5, so all eight of its bytes count.
+ChaCha20-Poly1305 has no randomness, so these are fixed bytes too.
+
+- `tests/unit/test_link_secure.c` (14 tests) and
+  `ground_station/tests/test_secure.py` (17 tests) both: wrap each plain
+  packet to the vector's bytes and unwrap it back; refuse any flipped bit,
+  the other direction's key, a plain packet, a replay and an older packet;
+  accept a gap in the numbers; give 1,000 packets in a row 1,000 different
+  numbers and ciphertexts; and never send number 2^64 - 1.
+- `ground_station/tests/test_daemon.py` runs the daemon against a fake
+  STM32 that does the real handshake with `handshake.Responder` and secures
+  its packets with `secure.py`. Beyond the Slice 2 tests, now in a session:
+  the Hello comes first and is sent again every 2 s until answered; no
+  Keep-alive goes without a session; a fake signing with another identity
+  key, as a man in the middle would, gets no session and `set` is refused;
+  after the fake restarts, the daemon ends the session and runs a new
+  handshake; and a plain, replayed or flipped Status is refused and
+  counted.
+
+On Dec 9 every test passed, the C code matching the Python vectors at the
+first run. The daemon tests take about 20 s, mostly waiting out the 1.5 s
+and 2 s timers.
 
 ## Compiler and linker settings
 

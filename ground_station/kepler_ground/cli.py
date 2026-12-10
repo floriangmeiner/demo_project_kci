@@ -16,7 +16,26 @@ import json
 import logging
 import sys
 
+from pathlib import Path
+
 from . import control, link, packets
+
+# keys/ at the repo root, where `make keys` writes them
+KEYS_DIR = Path(__file__).resolve().parents[2] / "keys"
+
+
+def load_keys(directory: Path):
+    """The ground station's private key and the STM32's public key, from
+    the raw 32-byte files `make keys` writes."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+        Ed25519PublicKey,
+    )
+    ground = Ed25519PrivateKey.from_private_bytes(
+        (directory / "ground.seed").read_bytes())
+    device = Ed25519PublicKey.from_public_bytes(
+        (directory / "device_test.pub").read_bytes())
+    return ground, device
 
 
 def _bits(mask: int) -> str:
@@ -34,7 +53,14 @@ def cmd_daemon(args: argparse.Namespace) -> int:
         format="%(asctime)s %(levelname)-7s %(message)s",
     )
     try:
-        gs = GroundStation(link.Link(args.stm32, args.port))
+        ground_key, device_public = load_keys(args.keys)
+    except (OSError, ValueError) as e:
+        print(f"Can't read the link keys in {args.keys}: {e}\n"
+              "Run `make keys` from the repo root.", file=sys.stderr)
+        return 1
+    try:
+        gs = GroundStation(link.Link(args.stm32, args.port), ground_key,
+                           device_public)
     except OSError as e:
         print(f"Can't open UDP port {args.port}: {e}", file=sys.stderr)
         return 1
@@ -54,6 +80,9 @@ def cmd_status(args: argparse.Namespace) -> int:
         return 0
     s = reply["status"]
     print(f"STM32:     {'present' if reply['stm32_present'] else 'LOST'}")
+    print(f"Session:   {'up' if reply['session'] else 'none'}  "
+          f"({reply['failed_handshakes']} failed handshakes, "
+          f"{reply['bad_tags']} bad tags, {reply['replays']} replays)")
     if s is None:
         print("No Status received yet")
         return 0
@@ -124,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
                    help=f"the STM32's address (default {link.STM32_IP})")
     d.add_argument("--port", type=int, default=link.UDP_PORT,
                    help=f"UDP port on both ends (default {link.UDP_PORT})")
+    d.add_argument("--keys", type=Path, default=KEYS_DIR,
+                   help="directory with ground.seed and device_test.pub "
+                        f"(default {KEYS_DIR})")
     d.add_argument("-v", "--verbose", action="store_true")
     d.set_defaults(func=cmd_daemon)
 

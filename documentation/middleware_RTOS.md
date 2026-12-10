@@ -116,7 +116,8 @@ What each one does:
 Why these stack sizes:
 
 - **`linkTask`:** handshake crypto (X25519 and signature checks) uses a lot of
-  stack, so it starts at 2048 words. Without crypto yet, it uses 208.
+  stack, so it starts at 2048 words. With the handshake running, it uses
+  593.
 - **`canOpenTask`:** 512 words leaves room for HAL calls. It uses 64.
 
 `canOpenTask` runs above `linkTask` so a slow handshake can't hold up CAN
@@ -288,10 +289,30 @@ traffic. The three readings, at 1, 2 and 3 minutes, were the same.
 **Decision: no size changes for now.** Every thread has well over 20% free.
 
 - `linkTask` uses a tenth of its stack, but its size is for Slice 3's crypto.
-  Measure again once the handshake runs.
+  Measured again on Dec 9, below.
 - `defaultTask` and `canOpenTask` could shrink, to 512 and 256 words. The heap
   has about 10 KB free, so the 3 KB that would save isn't needed yet.
 - `EthLink` is the tightest, at half free.
+
+**Measured again on Dec 9**, with the handshake and secured packets running,
+on two boots:
+
+- A boot of about 20 minutes, with `on`, `off` and `set` commands.
+  `linkTask` had 1455 words free.
+- A fresh boot, with one handshake and no commands, watched for 4 minutes.
+  `linkTask` had 1480 words free.
+
+| Thread     | Size (words) | Lowest free (words) | Used (words) | Free |
+| ---------- | ------------ | ------------------- | ------------ | ---- |
+| `linkTask` | 2048         | 1455                | 593          | 71%  |
+
+The crypto adds about 385 words, so `linkTask` now uses 593 words, with 71%
+free. That covers the whole handshake: making an X25519 key, the shared
+secret, a signature, and checking the ground station's signature in the
+Finish. The size stays at 2048 words, because Slice 8 swaps
+the software signature for the ATECC608, and its driver's stack use isn't
+measured yet. The other threads were within a few words of Dec 3, and
+`EthLink` stayed above 128 free.
 
 ## CMSIS-RTOS Priority Numbers and Labels
 

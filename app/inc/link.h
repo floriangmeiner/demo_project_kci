@@ -1,13 +1,17 @@
 /*
- * UDP link to the ground station (Slice 2, unencrypted).
+ * UDP link to the ground station, secured since Slice 3.
  *
  * The STM32 (10.1.1.123, set in CubeMX) uses UDP port LINK_UDP_PORT on both
- * ends, with the packets in documentation/link_protocol.md:
+ * ends, with the packets in documentation/link_protocol.md, secured as in
+ * documentation/link_security.md:
+ *   - The ground station starts a session with a handshake (Hello, Hello
+ *     reply, Finish). Until then the STM32 sends only Hello replies.
+ *   - In a session, every other packet is encrypted and authenticated.
  *   - Status every LINK_STATUS_MS, and at once when a module input changes.
  *   - Set outputs from the ground station is passed to canOpenTask, and
  *     every TC is acknowledged as the spec says.
  *   - The ground station sends a Keep-alive every second. With no valid TC
- *     for LINK_GS_TIMEOUT_MS it counts as lost; for now that is only logged.
+ *     for LINK_GS_TIMEOUT_MS it counts as lost, and the session ends.
  * Datagrams from any address but the ground station's are dropped.
  *
  * The ground station is the laptop on the home network for now. Change
@@ -31,6 +35,10 @@
 /* Ground station lost after this long with no valid TC: three missed
  * Keep-alives */
 #define LINK_GS_TIMEOUT_MS  3000u
+
+/* At most one Hello answered in this time: each costs a key exchange and
+ * a signature */
+#define LINK_HELLO_GAP_MS   500u
 
 #include <stdbool.h>
 

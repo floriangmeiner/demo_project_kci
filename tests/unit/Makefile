@@ -78,6 +78,13 @@ $(OUT)/test_link_handshake: test_link_handshake.c \
 	$(HOST_CC) $(CFLAGS) -Ifixtures -DLINK_TEST_KEY=1 $(filter %.c,$^) \
 	  $(LDFLAGS) -o $@
 
+# Secured packets against the "secured" vectors in link_handshake.json
+$(OUT)/test_link_secure: test_link_secure.c $(ROOT)/app/src/link_secure.c \
+               $(ROOT)/app/inc/link_secure.h $(MONO)/monocypher.c \
+               $(GEN)/link_handshake_vectors.h $(UNITY)/unity.c Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -o $@
+
 # The shared test vectors, which the Python tests read too, as C headers
 $(GEN)/link_protocol_vectors.h: $(VEC)/link_protocol.json \
                                 $(VEC)/gen_c_vectors.py

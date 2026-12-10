@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Writes tests/vectors/link_handshake.json: one complete handshake with
-fixed keys, which the C and Python tests must both reproduce.
+fixed keys, and secured packets under the keys it gives, which the C and
+Python tests must both reproduce.
 
     uv run --project ground_station python tests/vectors/gen_handshake_vectors.py
 
@@ -20,6 +21,7 @@ intermediate values (shared, th2, prk and so on) are there to show where
 two implementations part ways.
 """
 import json
+import struct
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -29,6 +31,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from kepler_ground import handshake as hs
 from kepler_ground import packets
+from kepler_ground import secure
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "tests" / "vectors" / "link_handshake.json"
@@ -87,6 +90,31 @@ def main() -> None:
         "finish_seq": FINISH_SEQ,
         "uptime_ms": UPTIME_MS,
     }
+    # Secured packets, each sent with the given sequence number. Plain ChaCha20
+    # is deterministic, so these are fixed bytes too. The last number is
+    # above 2^32, so all eight of its bytes count.
+    tm, tc = keys.tm_key, keys.tc_key
+    secured = []
+    for source, key, seq, plain in [
+        ("Status, STM32 to ground, tm_key", tm, 0,
+         packets.tm_headers(packets.APID_STATUS, 1, packets.STATUS_LEN,
+                            12845) + bytes((0x04, 0x02)) +
+         struct.pack(">HH", 3, 1)),
+        ("Command acknowledgement, STM32 to ground, tm_key", tm, 1,
+         packets.tm_headers(packets.APID_CMD_ACK, 0, packets.CMD_ACK_LEN,
+                            12900) +
+         struct.pack(">HHB", packets.APID_SET_OUTPUTS, 0, 0)),
+        ("Set outputs, ground to STM32, tc_key", tc, 0,
+         packets.encode_set_outputs(0, 0x05, 0x01)),
+        ("Keep-alive, ground to STM32, tc_key", tc, 2**40 + 5,
+         packets.encode_keepalive(7)),
+    ]:
+        sender = secure.Sender(key)
+        sender.next_seq = seq
+        secured.append({"source": source, "key": key.hex(), "seq": seq,
+                        "plain": plain.hex(),
+                        "wire": sender.wrap(plain).hex()})
+
     doc = {
         "_about": [
             "One complete link handshake with fixed keys; see",
@@ -94,9 +122,10 @@ def main() -> None:
             "gen_handshake_vectors.py, which says where each key comes",
             "from. Not a published vector: the C and Python tests must",
             "both reproduce it. Hex strings are bytes; the rest are",
-            "integers.",
+            "integers. secured: packets under the handshake's keys.",
         ],
         "handshake": vector,
+        "secured": secured,
     }
     OUT.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {OUT.relative_to(ROOT)}")

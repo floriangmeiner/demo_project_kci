@@ -1,14 +1,19 @@
 """The ground station daemon.
 
 The one process that owns the link to the STM32. It:
-  - sends a Keep-alive every KEEPALIVE_S, so the STM32 knows it's there;
+  - runs the handshake: a Hello every HELLO_RETRY_S until a session is up,
+    and the Finish when a Hello reply checks out. The session ends when the
+    STM32 goes quiet, and a new handshake starts at once;
+  - in a session, sends a Keep-alive every KEEPALIVE_S, so the STM32 knows
+    it's there;
   - receives Status and Command acknowledgements, keeps the latest Status,
     and logs changes;
   - answers the CLI over the control socket, sending Set outputs for it and
     waiting for the acknowledgement, and streaming each Status to watchers.
 
-Three threads: receive, keep-alive, and the control server's, which starts
-one more per request. self._lock guards everything they share.
+Three threads: receive, link (Hellos and Keep-alives), and the control
+server's, which starts one more per request. self._lock guards everything
+they share. See documentation/link_security.md#session-lifetime.
 """
 from __future__ import annotations
 
@@ -20,10 +25,21 @@ import time
 from pathlib import Path
 from typing import Iterator
 
-from . import control, packets
-from .link import Link
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+
+from . import control, handshake, packets
+from .link import Link, NoSession
 
 KEEPALIVE_S = 1.0
+
+# A Hello every this often until a session is up
+HELLO_RETRY_S = 2.0
+
+# How often the link thread looks at the clock
+LINK_TICK_S = 0.05
 
 # The STM32 sends Status every 500 ms: three missed is lost
 STM32_TIMEOUT_S = 1.5
@@ -44,9 +60,13 @@ log = logging.getLogger(__name__)
 
 
 class GroundStation:
-    def __init__(self, link: Link, control_path: Path | None = None):
+    def __init__(self, link: Link, ground_key: Ed25519PrivateKey,
+                 device_public: Ed25519PublicKey,
+                 control_path: Path | None = None):
         self.link = link
         self.control_path = control_path
+        self._ground_key = ground_key
+        self._device_public = device_public
         self._lock = threading.Lock()
         self._ack_arrived = threading.Condition(self._lock)
         self._stop = threading.Event()
@@ -62,12 +82,19 @@ class GroundStation:
         self._server: control.Server | None = None
         self._threads: list[threading.Thread] = []
 
+        # The handshake waiting for its Hello reply, when the last Hello
+        # went, and when the session started
+        self._initiator: handshake.Initiator | None = None
+        self._last_hello = float("-inf")
+        self._session_start = 0.0
+        self.failed_handshakes = 0
+
     # --- Running -----------------------------------------------------------
 
     def start(self) -> None:
         """Starts the link threads and the control socket, and returns."""
         self._server = control.Server(self.handle_request, self.control_path)
-        for target in (self._receive_loop, self._keepalive_loop,
+        for target in (self._receive_loop, self._link_loop,
                        self._server.serve_forever):
             t = threading.Thread(target=target, name=target.__name__,
                                  daemon=True)
@@ -98,11 +125,51 @@ class GroundStation:
 
     # --- Link threads ------------------------------------------------------
 
-    def _keepalive_loop(self) -> None:
+    def _link_loop(self) -> None:
+        next_keepalive = 0.0
         while not self._stop.is_set():
             with self._lock:
-                self.link.send_keepalive()
-            self._stop.wait(KEEPALIVE_S)
+                now = time.monotonic()
+                if self.link.has_session:
+                    if now >= next_keepalive:
+                        self._send(self.link.send_keepalive)
+                        next_keepalive = now + KEEPALIVE_S
+                elif now - self._last_hello >= HELLO_RETRY_S:
+                    self._send_hello(now)
+            self._stop.wait(LINK_TICK_S)
+
+    def _send(self, send, *args):
+        try:
+            return send(*args)
+        except NoSession as e:
+            log.warning("Not sent: %s", e)
+            return None
+
+    def _send_hello(self, now: float) -> None:
+        # A new ephemeral key for each Hello; a reply to an older one
+        # fails its MAC
+        self._initiator = handshake.Initiator(self._ground_key,
+                                              self._device_public)
+        self.link.send_hello(self._initiator)
+        self._last_hello = now
+        log.debug("Hello sent")
+
+    def _on_hello_reply(self, r: packets.HelloReply) -> None:
+        if self._initiator is None:
+            log.warning("Hello reply with no Hello waiting: ignored")
+            return
+        ini, self._initiator = self._initiator, None
+        try:
+            keys = self.link.send_finish(ini, r)
+        except handshake.HandshakeError as e:
+            # The next Hello goes at HELLO_RETRY_S, as usual
+            self.failed_handshakes += 1
+            log.warning("Handshake failed: %s; %d so far", e,
+                        self.failed_handshakes)
+            return
+        self.link.start_session(keys)
+        self._session_start = time.monotonic()
+        log.info("Session started, STM32 uptime %d ms", r.uptime_ms)
 
     def _receive_loop(self) -> None:
         while not self._stop.is_set():
@@ -112,6 +179,8 @@ class GroundStation:
                     self._on_status(pkt)
                 elif isinstance(pkt, packets.CmdAck):
                     self._on_ack(pkt)
+                elif isinstance(pkt, packets.HelloReply):
+                    self._on_hello_reply(pkt)
                 self._check_stm32_timeout()
 
     def _on_status(self, s: packets.Status) -> None:
@@ -156,10 +225,20 @@ class GroundStation:
             self._ack_arrived.notify_all()
 
     def _check_stm32_timeout(self) -> None:
+        now = time.monotonic()
         if (self._stm32_present and
-                time.monotonic() - self._status_time > STM32_TIMEOUT_S):
+                now - self._status_time > STM32_TIMEOUT_S):
             self._stm32_present = False
             log.warning("STM32 lost: no Status for %.1f s", STM32_TIMEOUT_S)
+        # The session ends too, counted from its start if no Status has
+        # come in it yet, and a new handshake starts at once
+        if (self.link.has_session and
+                now - max(self._status_time, self._session_start) >
+                STM32_TIMEOUT_S):
+            self.link.end_session()
+            self._last_hello = float("-inf")
+            log.warning("Session ended: no Status for %.1f s",
+                        STM32_TIMEOUT_S)
 
     def _publish(self, event: dict) -> None:
         for q in self._watchers:
@@ -199,6 +278,10 @@ class GroundStation:
                 },
                 "status_gaps": self._status_gaps,
                 "discarded": self.link.discarded,
+                "session": self.link.has_session,
+                "bad_tags": self.link.bad_tags,
+                "replays": self.link.replays,
+                "failed_handshakes": self.failed_handshakes,
             }
 
     def _set_outputs(self, mask: object, value: object) -> dict:
@@ -207,7 +290,7 @@ class GroundStation:
         with self._lock:
             try:
                 seq = self.link.send_set_outputs(mask, value)
-            except ValueError as e:
+            except (ValueError, NoSession) as e:
                 return {"ok": False, "error": str(e)}
             self._acks.pop(seq, None)   # left from 16384 commands ago
             got = self._ack_arrived.wait_for(lambda: seq in self._acks,

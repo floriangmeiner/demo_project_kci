@@ -162,11 +162,14 @@ _TM_LEN = {APID_STATUS: STATUS_LEN, APID_CMD_ACK: CMD_ACK_LEN,
            APID_HELLO_REPLY: HELLO_REPLY_LEN}
 
 
-def decode_tm(data: bytes) -> Status | CmdAck | HelloReply:
-    """Checks a datagram received by the ground station, in the spec's order
-    (checks 2 to 8; the caller does check 1, the sender's address).
+# Any TM the ground station decodes
+TM = Status | CmdAck | HelloReply
 
-    Returns the packet, or raises Discard."""
+
+def check_tm_frame(data: bytes) -> tuple[int, int]:
+    """Checks 2 to 5 on a datagram received by the ground station: a single,
+    unsegmented version 0 TM. Returns its APID and sequence count, or raises
+    Discard. For a secured packet, run on the packet as received."""
     if len(data) < PRIMARY_LEN + 1:
         raise Discard(2, f"{len(data)} bytes is too short")
     ident, seq_ctl, data_len = struct.unpack_from(">HHH", data)
@@ -177,9 +180,16 @@ def decode_tm(data: bytes) -> Status | CmdAck | HelloReply:
                          f"{PRIMARY_LEN + data_len + 1}")
     if (ident >> 12) & 1 != TYPE_TM or (ident >> 11) & 1 != 1:
         raise Discard(5, "not TM with a secondary header")
+    return ident & APID_MASK, seq_ctl & SEQ_MASK
 
-    apid = ident & APID_MASK
-    seq = seq_ctl & SEQ_MASK
+
+def decode_tm(data: bytes) -> Status | CmdAck | HelloReply:
+    """Checks a plain TM packet received by the ground station, in the
+    spec's order (checks 2 to 8; the caller does check 1, the sender's
+    address). A secured packet is unwrapped first; see secure.py.
+
+    Returns the packet, or raises Discard."""
+    apid, seq = check_tm_frame(data)
     if apid not in _TM_LEN:
         raise Discard(6, f"unknown TM APID 0x{apid:03x}")
     if len(data) != _TM_LEN[apid]:

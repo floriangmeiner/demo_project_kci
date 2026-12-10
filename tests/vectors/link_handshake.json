@@ -5,7 +5,7 @@
     "gen_handshake_vectors.py, which says where each key comes",
     "from. Not a published vector: the C and Python tests must",
     "both reproduce it. Hex strings are bytes; the rest are",
-    "integers."
+    "integers. secured: packets under the handshake's keys."
   ],
   "handshake": {
     "source": "kepler_ground/handshake.py, with RFC 8032 and RFC 7748 test keys",
@@ -30,5 +30,35 @@
     "reply_seq": 0,
     "finish_seq": 6,
     "uptime_ms": 12345
-  }
+  },
+  "secured": [
+    {
+      "source": "Status, STM32 to ground, tm_key",
+      "key": "7f7217292b76805bd116fea66078d846f9b930a661013d849501c612e934093c",
+      "seq": 0,
+      "plain": "0810c00100090000322d040200030001",
+      "wire": "0810c00100210000000000000000711507ef536c29e94759098b505e2122114fec8a6a1c31c20e7b"
+    },
+    {
+      "source": "Command acknowledgement, STM32 to ground, tm_key",
+      "key": "7f7217292b76805bd116fea66078d846f9b930a661013d849501c612e934093c",
+      "seq": 1,
+      "plain": "0821c0000008000032640020000000",
+      "wire": "0821c00000200000000000000001d09b07dd89a56ef1c334e31f9becc867156d3ac7effa36821e"
+    },
+    {
+      "source": "Set outputs, ground to STM32, tc_key",
+      "key": "82af5c16e3668509434bb4d216ded50223b48f761f094e407951edba2097ec24",
+      "seq": 0,
+      "plain": "1020c00000010501",
+      "wire": "1020c0000019000000000000000030134b7d589e755ea7fdfd7710ea56629674"
+    },
+    {
+      "source": "Keep-alive, ground to STM32, tc_key",
+      "key": "82af5c16e3668509434bb4d216ded50223b48f761f094e407951edba2097ec24",
+      "seq": 1099511627781,
+      "plain": "1022c007000000",
+      "wire": "1022c00700180000010000000005ac7d8168821dde1af56b97b35f001a64a5"
+    }
+  ]
 }

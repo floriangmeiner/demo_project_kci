@@ -1,6 +1,12 @@
 /*
- * UDP link to the ground station. See link.h and
- * documentation/link_protocol.md.
+ * UDP link to the ground station. See link.h,
+ * documentation/link_protocol.md and documentation/link_security.md.
+ *
+ * Received datagrams go three ways, by APID: Hello and Finish to the
+ * handshake (link_handshake.c), everything else through sec_unwrap()
+ * (link_secure.c) to the command handling, which sees plain packets as in
+ * Slice 2. Everything sent but the Hello reply goes through sec_wrap().
+ * The session's keys live only in the static tx and rx below.
  *
  * Uses lwIP's socket API, which runs in the calling thread and hands the
  * work to the tcpip thread. select() gives the receive timeout, so lwIP's
@@ -14,14 +20,17 @@
 #include "cmsis_os.h"
 #include "identity.h"
 #include "io_state.h"
+#include "link_handshake.h"
 #include "link_packet.h"
+#include "link_secure.h"
 #include "lwip/netif.h"
 #include "lwip/sockets.h"
 #include "log.h"
 #include "monocypher.h"
 #include "rng.h"
 
-#define RX_BUF_SIZE    64u   /* larger than any valid TC */
+#define RX_BUF_SIZE    128u  /* larger than any valid TC: Finish is 102 */
+#define TX_BUF_SIZE    (PKT_MAX_LEN + SEC_OVERHEAD)
 #define NET_WAIT_MS    10u
 #define RETRY_MS       1000u
 
@@ -40,6 +49,28 @@ static uint8_t rx_buf[RX_BUF_SIZE];
 /* One sequence count per APID the STM32 sends */
 static uint16_t seq_status;
 static uint16_t seq_ack;
+static uint16_t seq_hello_reply;
+
+/* The handshake waiting for its Finish, and the session: one key and
+ * sequence number per direction. Static, so they're wiped in one place. */
+static hs_pending_t pending;
+static bool session;
+static sec_tx_t tx;   /* tm_key */
+static sec_rx_t rx;   /* tc_key */
+
+/* When the last Hello was answered, for LINK_HELLO_GAP_MS */
+static uint32_t last_hello_ms;
+static bool hello_answered;
+
+/* Security events since boot. Only logged for now; Status carries them
+ * once the counters item is done. */
+static uint32_t bad_tags;
+static uint32_t replays;
+static uint32_t failed_handshakes;
+
+/* When the next Status is due. Starting a session makes it due at once,
+ * since the first Status tells the ground station the session is up. */
+static uint32_t next_status;
 
 static uint16_t cmds_accepted;
 static uint16_t cmds_rejected;
@@ -104,8 +135,45 @@ static void send_packet(const uint8_t *buf, size_t len)
   }
 }
 
+static void end_session(void)
+{
+  sec_tx_wipe(&tx);
+  sec_rx_wipe(&rx);
+  session = false;
+}
+
+/* A valid TC: an authentic secured one, or a Finish that checked out */
+static void valid_tc(void)
+{
+  last_valid_tc_ms = osKernelGetTickCount();
+  if (!gs_present) {
+    gs_present = true;
+    LOG("Link: ground station found");
+  }
+}
+
+/* Secures a plain packet and sends it. Only in a session. */
+static void send_secured(const uint8_t *plain, size_t plain_len)
+{
+  if (!session || plain_len == 0u) {
+    return;
+  }
+  uint8_t wire[TX_BUF_SIZE];
+  size_t len = sec_wrap(&tx, plain, plain_len, wire, sizeof(wire));
+  if (len == 0u) {
+    /* Sequence numbers used up: at two packets a second, never */
+    LOG_ERROR("Link: session ended, sequence numbers used up");
+    end_session();
+    return;
+  }
+  send_packet(wire, len);
+}
+
 static void send_status(const io_snapshot_t *io)
 {
+  if (!session) {
+    return;   /* nothing but Hello replies until a handshake completes */
+  }
   pkt_status_t s = {
     .uptime_ms = osKernelGetTickCount(),
     .inputs = io->inputs,
@@ -114,27 +182,87 @@ static void send_status(const io_snapshot_t *io)
     .cmds_rejected = cmds_rejected,
   };
   uint8_t buf[PKT_MAX_LEN];
-  send_packet(buf, pkt_encode_status(buf, sizeof(buf), seq_status++, &s));
+  send_secured(buf, pkt_encode_status(buf, sizeof(buf), seq_status++, &s));
 }
 
-/* Checks one datagram from the ground station, carries it out if it's a
- * valid command, and acknowledges it unless the spec says to drop it. */
-static void handle_datagram(size_t len)
+/* Step 1 of the spec's "STM32, on a Hello", then the rest through
+ * hs_respond() */
+static void handle_hello(size_t len)
 {
-  pkt_tc_t tc;
-  if (!pkt_decode_tc(rx_buf, len, &tc)) {
-    LOG_WARN("Link: dropped a malformed datagram of %u bytes",
+  uint32_t now = osKernelGetTickCount();
+  if (len != HS_HELLO_LEN || rx_buf[PKT_PRIMARY_LEN] != HS_SUITE_1) {
+    LOG_WARN("Link: dropped a Hello of %u bytes or another suite",
              (unsigned)len);
     return;
   }
-
-  if (tc.result == PKT_RESULT_ACCEPTED) {
-    last_valid_tc_ms = osKernelGetTickCount();
-    if (!gs_present) {
-      gs_present = true;
-      LOG("Link: ground station found");
-    }
+  if (hello_answered && now - last_hello_ms < LINK_HELLO_GAP_MS) {
+    LOG_WARN("Link: Hello ignored, less than %u ms after the last",
+             (unsigned)LINK_HELLO_GAP_MS);
+    return;
   }
+  hello_answered = true;
+  last_hello_ms = now;
+
+  uint8_t secret[HS_KEY_LEN];
+  rng_result_t rng = rng_fill(secret, sizeof(secret));
+  if (rng != RNG_OK) {
+    failed_handshakes++;
+    LOG_ERROR("Link: handshake failed, RNG error %u", (unsigned)rng);
+    return;
+  }
+
+  uint8_t reply[HS_REPLY_LEN];
+  hs_result_t r = hs_respond(rx_buf, len, secret, seq_hello_reply, now,
+                             reply, &pending);
+  if (r != HS_OK) {
+    failed_handshakes++;
+    LOG_WARN("Link: handshake failed on the Hello, result %u, %u so far",
+             (unsigned)r, (unsigned)failed_handshakes);
+    return;
+  }
+  seq_hello_reply++;
+  send_packet(reply, sizeof(reply));
+  LOG("Link: Hello answered in %u ms", osKernelGetTickCount() - now);
+}
+
+static void handle_finish(size_t len)
+{
+  hs_keys_t keys;
+  hs_result_t r = hs_finish(&pending, rx_buf, len, &keys);
+  if (r == HS_BAD_PACKET) {
+    LOG_WARN("Link: dropped a Finish of %u bytes", (unsigned)len);
+    return;
+  }
+  if (r != HS_OK) {
+    failed_handshakes++;
+    LOG_WARN("Link: handshake failed on the Finish, result %u, %u so far",
+             (unsigned)r, (unsigned)failed_handshakes);
+    return;
+  }
+
+  /* A new session replaces the current one, if any */
+  end_session();
+  sec_tx_init(&tx, keys.tm_key);
+  sec_rx_init(&rx, keys.tc_key);
+  crypto_wipe(&keys, sizeof(keys));
+  session = true;
+  next_status = osKernelGetTickCount();
+  LOG("Link: session started");
+  valid_tc();
+}
+
+/* Carries out a plain TC, unwrapped from a secured one, and acknowledges
+ * it unless the spec says to drop it */
+static void handle_command(const uint8_t *plain, size_t len)
+{
+  pkt_tc_t tc;
+  if (!pkt_decode_tc(plain, len, &tc)) {
+    LOG_WARN("Link: dropped a malformed TC of %u bytes", (unsigned)len);
+    return;
+  }
+
+  /* It's authentic, so the ground station is there, whatever the result */
+  valid_tc();
 
   if (!pkt_tc_needs_ack(&tc)) {
     return;   /* a valid Keep-alive: nothing else to do */
@@ -159,7 +287,55 @@ static void handle_datagram(size_t len)
     .result = tc.result,
   };
   uint8_t buf[PKT_MAX_LEN];
-  send_packet(buf, pkt_encode_cmd_ack(buf, sizeof(buf), seq_ack++, &ack));
+  send_secured(buf, pkt_encode_cmd_ack(buf, sizeof(buf), seq_ack++, &ack));
+}
+
+/* Any TC but the handshake's must be secured, so a plain command is
+ * refused like a forged one */
+static void handle_secured(uint16_t apid, size_t len)
+{
+  (void)apid;   /* only read by LOG_WARN, which FW_SYSVIEW=0 removes */
+  if (!session) {
+    LOG_WARN("Link: dropped TC APID 0x%03x, no session", apid);
+    return;
+  }
+  uint8_t plain[RX_BUF_SIZE];
+  size_t plain_len = 0u;
+  switch (sec_unwrap(&rx, rx_buf, len, plain, sizeof(plain), &plain_len)) {
+  case SEC_OK:
+    handle_command(plain, plain_len);
+    break;
+  case SEC_REPLAY:
+    replays++;
+    LOG_WARN("Link: replayed TC APID 0x%03x refused, %u so far", apid,
+             (unsigned)replays);
+    break;
+  default:   /* too short to be secured, or the tag is wrong */
+    bad_tags++;
+    LOG_WARN("Link: TC APID 0x%03x failed its tag, %u so far", apid,
+             (unsigned)bad_tags);
+    break;
+  }
+  crypto_wipe(plain, sizeof(plain));
+}
+
+/* Checks 2 to 5 of the spec, then routes by APID */
+static void handle_datagram(size_t len)
+{
+  uint16_t apid;
+  uint16_t seq;
+  if (!pkt_check_tc_frame(rx_buf, len, &apid, &seq)) {
+    LOG_WARN("Link: dropped a malformed datagram of %u bytes",
+             (unsigned)len);
+    return;
+  }
+  if (apid == PKT_APID_HELLO) {
+    handle_hello(len);
+  } else if (apid == PKT_APID_FINISH) {
+    handle_finish(len);
+  } else {
+    handle_secured(apid, len);
+  }
 }
 
 /* Runs the crypto layer once at startup, before the handshake uses it: an
@@ -234,7 +410,7 @@ void link_run(void)
   uint32_t dropped = 0u;
   (void)dropped;   /* only read by LOG_WARN, which FW_SYSVIEW=0 removes */
   uint32_t last_changes = 0u;
-  uint32_t next_status = osKernelGetTickCount();
+  next_status = osKernelGetTickCount();
 
   for (;;) {
     /* The tick is 1 ms, so ticks and milliseconds are the same */
@@ -272,8 +448,9 @@ void link_run(void)
 
     if (gs_present && now - last_valid_tc_ms >= LINK_GS_TIMEOUT_MS) {
       gs_present = false;
-      LOG_WARN("Link: ground station lost, no valid TC for %u ms",
-               (unsigned)LINK_GS_TIMEOUT_MS);
+      end_session();
+      LOG_WARN("Link: ground station lost, no valid TC for %u ms; "
+               "session ended", (unsigned)LINK_GS_TIMEOUT_MS);
     }
   }
 }
