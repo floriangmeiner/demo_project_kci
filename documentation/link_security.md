@@ -281,6 +281,10 @@ example, from before the counters made it 46 bytes:
 primary header    | sequence number 811     | ciphertext  | tag
 ```
 
+To look at the link yourself, the Wireshark profile in
+[tools/wireshark/](../tools/wireshark/README.md) has a filter button for each
+kind of packet.
+
 ### Receiving a secured packet
 
 After checks 1 to 5 of [Receiving a

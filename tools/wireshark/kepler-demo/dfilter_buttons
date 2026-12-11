@@ -1,0 +1,11 @@
+# Wireshark filter buttons for the Kepler demo link, UDP port 5005.
+# See tools/wireshark/README.md. The first two payload bytes hold the
+# packet type, from documentation/link_protocol.md.
+"TRUE","Link","udp.port == 5005","Every packet on the link, both ways"
+"TRUE","Handshake","udp.port == 5005 && (udp.payload[0:2] == 10:30 || udp.payload[0:2] == 08:31 || udp.payload[0:2] == 10:32)","Hello, Hello reply and Finish, sent in the clear"
+"TRUE","Secured","udp.port == 5005 && !(udp.payload[0:2] == 10:30 || udp.payload[0:2] == 08:31 || udp.payload[0:2] == 10:32)","Everything after the handshake"
+"TRUE","Status","udp.port == 5005 && udp.payload[0:2] == 08:10","Status, STM32 to ground station"
+"TRUE","Set outputs","udp.port == 5005 && udp.payload[0:2] == 10:20","Set outputs, ground station to STM32"
+"TRUE","Ack","udp.port == 5005 && udp.payload[0:2] == 08:21","Command acknowledgement, STM32 to ground station"
+"TRUE","Keep-alive","udp.port == 5005 && udp.payload[0:2] == 10:22","Keep-alive, ground station to STM32"
+"TRUE","Plain","udp.port == 5005 && udp.length < 39","Packets too short to be secured, such as the bad tag test"
