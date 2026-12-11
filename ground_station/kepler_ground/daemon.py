@@ -210,6 +210,10 @@ class GroundStation:
             "outputs": s.outputs,
             "cmds_accepted": s.cmds_accepted,
             "cmds_rejected": s.cmds_rejected,
+            "bad_tags": s.bad_tags,
+            "replays": s.replays,
+            "failed_handshakes": s.failed_handshakes,
+            "ground": self._security_counts(),
         })
         self._status = s
         self._status_time = now
@@ -239,6 +243,13 @@ class GroundStation:
             self._last_hello = float("-inf")
             log.warning("Session ended: no Status for %.1f s",
                         STM32_TIMEOUT_S)
+
+    def _security_counts(self) -> dict:
+        """What the ground station has refused: the same three counters as
+        the STM32's in Status, for the packets it receives."""
+        return {"bad_tags": self.link.bad_tags,
+                "replays": self.link.replays,
+                "failed_handshakes": self.failed_handshakes}
 
     def _publish(self, event: dict) -> None:
         for q in self._watchers:
@@ -274,14 +285,15 @@ class GroundStation:
                     "outputs": s.outputs,
                     "cmds_accepted": s.cmds_accepted,
                     "cmds_rejected": s.cmds_rejected,
+                    "bad_tags": s.bad_tags,
+                    "replays": s.replays,
+                    "failed_handshakes": s.failed_handshakes,
                     "age_s": round(time.monotonic() - self._status_time, 3),
                 },
                 "status_gaps": self._status_gaps,
                 "discarded": self.link.discarded,
                 "session": self.link.has_session,
-                "bad_tags": self.link.bad_tags,
-                "replays": self.link.replays,
-                "failed_handshakes": self.failed_handshakes,
+                **self._security_counts(),
             }
 
     def _set_outputs(self, mask: object, value: object) -> dict:

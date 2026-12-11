@@ -57,7 +57,8 @@ def test_secured_status_decodes():
     s = packets.decode_tm(plain)
     assert isinstance(s, packets.Status)
     assert (s.inputs, s.outputs, s.cmds_accepted) == (0x04, 0x02, 3)
-    assert len(b(v, "wire")) == 40
+    assert (s.bad_tags, s.replays, s.failed_handshakes) == (2, 1, 0)
+    assert len(b(v, "wire")) == 46
 
 
 def test_any_flipped_bit_is_a_bad_tag():

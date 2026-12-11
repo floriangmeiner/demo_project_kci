@@ -30,6 +30,13 @@ static void put_u32(uint8_t *p, uint32_t v)
   p[3] = (uint8_t)v;
 }
 
+/* The security counters stop at 65535 rather than wrap, so a flood can't
+ * bring one back to a small number */
+static uint16_t saturate_u16(uint32_t v)
+{
+  return v > 0xFFFFu ? 0xFFFFu : (uint16_t)v;
+}
+
 static uint16_t get_u16(const uint8_t *p)
 {
   return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
@@ -59,6 +66,9 @@ size_t pkt_encode_status(uint8_t *buf, size_t cap, uint16_t seq,
   d[1] = status->outputs;
   put_u16(&d[2], status->cmds_accepted);
   put_u16(&d[4], status->cmds_rejected);
+  put_u16(&d[6], saturate_u16(status->bad_tags));
+  put_u16(&d[8], saturate_u16(status->replays));
+  put_u16(&d[10], saturate_u16(status->failed_handshakes));
   return PKT_STATUS_LEN;
 }
 

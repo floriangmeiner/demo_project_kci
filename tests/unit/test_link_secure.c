@@ -61,10 +61,10 @@ static void test_unwrap_matches_the_vectors(void)
   }
 }
 
-static void test_secured_status_is_40_bytes(void)
+static void test_secured_status_is_46_bytes(void)
 {
-  TEST_ASSERT_EQUAL(16u, sv(0)->plain_len);
-  TEST_ASSERT_EQUAL(40u, sv(0)->wire_len);
+  TEST_ASSERT_EQUAL(22u, sv(0)->plain_len);
+  TEST_ASSERT_EQUAL(46u, sv(0)->wire_len);
 }
 
 /* --- Attacks -------------------------------------------------------------- */
@@ -249,7 +249,7 @@ int main(void)
   UNITY_BEGIN();
   RUN_TEST(test_wrap_matches_the_vectors);
   RUN_TEST(test_unwrap_matches_the_vectors);
-  RUN_TEST(test_secured_status_is_40_bytes);
+  RUN_TEST(test_secured_status_is_46_bytes);
   RUN_TEST(test_any_flipped_bit_is_a_bad_tag);
   RUN_TEST(test_other_directions_key_is_a_bad_tag);
   RUN_TEST(test_plain_packet_is_refused);

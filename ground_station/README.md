@@ -80,7 +80,7 @@ terminal:
 
 | Command | Does |
 | ------- | ---- |
-| `uv run kepler-ground status` | Shows the latest Status: inputs, outputs, command counts, uptime; and the session, with failed handshakes, bad tags and replays |
+| `uv run kepler-ground status` | Shows the latest Status: inputs, outputs, command counts, uptime; the session; and the security counters, both the STM32's and the ground station's |
 | `uv run kepler-ground watch` | Prints one line per Status as it arrives, until Ctrl-C |
 | `uv run kepler-ground on 1 3` | Turns outputs 1 and 3 on |
 | `uv run kepler-ground off 3` | Turns output 3 off |
@@ -101,15 +101,19 @@ The STM32's address and the port default to the values in `app/inc/link.h`.
 ## Watching the link
 
 `watch` prints a line for each Status, and a STALE line every second while
-none arrives. For example, with a button press and a delay on the network:
+none arrives. For example, with a button press, a delay on the network and
+a forged command:
 
 ```text
-time          seq        stm32      rx  IN 1 2 3 4 5 6  OUT 1 2 3 4 5 6
-17:49:14.530  seq  6164    +385    +385  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0  in 3 on
-17:49:15.030  seq  6165    +500    +500  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0
-17:49:15.850  seq  6166    +500    +820  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0  LATE (network)
-17:49:16.030  seq  6167    +500    +180  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0
+time          seq        stm32      rx  IN 1 2 3 4 5 6  OUT 1 2 3 4 5 6  SEC tag/rpl/hs
+17:49:14.530  seq  6164    +385    +385  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0  SEC 0/0/0  in 3 on
+17:49:15.030  seq  6165    +500    +500  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0  SEC 0/0/0
+17:49:15.850  seq  6166    +500    +820  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0  SEC 0/0/0  LATE (network)
+17:49:16.030  seq  6167    +500    +180  IN 0 0 1 0 0 1  OUT 0 0 0 0 0 0  SEC 1/0/0  STM32 BAD TAGS +1
 ```
+
+The lines are from a run on Dec 3, with the `SEC` column added by hand.
+The bad tag on the last line is made up, to show a mark.
 
 Two intervals since the previous Status, in milliseconds, tell where a delay
 comes from:
@@ -125,6 +129,25 @@ comes from:
 | `N MISSED` | N sequence counts skipped: packets lost |
 | `STM32 RESTARTED` | The uptime went down: the STM32 rebooted, so no packets were lost |
 | `in 3 on`, `out 1 off` | An input or output changed since the previous line |
+| `STM32 BAD TAGS +1` | One of the STM32's security counters went up |
+| `GROUND REPLAYS +1` | One of the ground station's own counters went up |
+
+`SEC` is the STM32's bad tags, replays and failed handshakes since it
+booted. See [Counters](../documentation/link_security.md#counters) for what
+each one counts.
+
+To see the bad tags counter go up, send the STM32 a plain Keep-alive from the
+ground station's machine while a session is up:
+
+```sh
+printf '\x10\x22\xc0\x04\x00\x00\x00' | nc -u -w1 10.1.1.123 5005
+```
+
+Every TC but Hello and Finish must be secured, so the STM32 counts this one as
+a bad tag. The next Status shows `SEC 1/0/0` and `STM32 BAD TAGS +1`. The
+STM32 checks only the sender's IP address, not its port, so `nc` can send
+from any port. Replace `10.1.1.123` with the STM32's address if yours
+differs. Not yet tried on the board.
 
 Over Wi-Fi, expect some `LATE (network)` lines. On Dec 3, on the laptop's
 Wi-Fi, every other Status often arrived up to 300 ms late while the STM32

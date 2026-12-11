@@ -21,6 +21,9 @@ static const pkt_status_t STATUS_VALUES = {
   .outputs = VEC_STATUS_OUTPUTS,
   .cmds_accepted = VEC_STATUS_CMDS_ACCEPTED,
   .cmds_rejected = VEC_STATUS_CMDS_REJECTED,
+  .bad_tags = VEC_STATUS_BAD_TAGS,
+  .replays = VEC_STATUS_REPLAYS,
+  .failed_handshakes = VEC_STATUS_FAILED_HANDSHAKES,
 };
 static const pkt_cmd_ack_t CMD_ACK_VALUES = {
   .uptime_ms = VEC_CMD_ACK_UPTIME_MS,
@@ -113,6 +116,20 @@ static void test_sequence_count_uses_low_14_bits(void)
   pkt_encode_status(buf, sizeof(buf), 0x3FFFu, &STATUS_VALUES);
   TEST_ASSERT_EQUAL_HEX8(0xFF, buf[2]);
   TEST_ASSERT_EQUAL_HEX8(0xFF, buf[3]);
+}
+
+static void test_security_counters_stop_at_65535(void)
+{
+  pkt_status_t s = STATUS_VALUES;
+  s.bad_tags = 0xFFFFu;          /* the last value that fits */
+  s.replays = 0x10000u;          /* one past it: stays at 0xFFFF, not 0 */
+  s.failed_handshakes = 0xFFFFFFFFu;
+  uint8_t buf[PKT_MAX_LEN];
+  TEST_ASSERT_EQUAL_size_t(PKT_STATUS_LEN,
+                           pkt_encode_status(buf, sizeof(buf), 5, &s));
+  TEST_ASSERT_EACH_EQUAL_HEX8(0xFF, &buf[PKT_STATUS_LEN - 6u], 6);
+  /* The fields before them are unchanged */
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(VEC_STATUS, buf, PKT_STATUS_LEN - 6u);
 }
 
 static void test_encoders_write_nothing_if_buffer_too_small(void)
@@ -222,6 +239,7 @@ int main(void)
   RUN_TEST(test_only_valid_keepalive_skips_ack);
 
   RUN_TEST(test_sequence_count_uses_low_14_bits);
+  RUN_TEST(test_security_counters_stop_at_65535);
   RUN_TEST(test_encoders_write_nothing_if_buffer_too_small);
   RUN_TEST(test_encoders_write_only_their_length);
 

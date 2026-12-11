@@ -127,7 +127,7 @@ CCSDS time code (CUC or CDS), because the STM32 has no clock set to real time.
 
 | APID | Name | Type | Direction | Packet size | When |
 | ---- | ---- | ---- | --------- | ----------- | ---- |
-| `0x010` | Status | TM | STM32 to ground | 16 bytes | Every 500 ms, and when an input changes |
+| `0x010` | Status | TM | STM32 to ground | 22 bytes | Every 500 ms, and when an input changes |
 | `0x020` | Set outputs | TC | Ground to STM32 | 8 bytes | On request |
 | `0x021` | Command acknowledgement | TM | STM32 to ground | 15 bytes | After each TC, except a valid Keep-alive |
 | `0x022` | Keep-alive | TC | Ground to STM32 | 7 bytes | Every 1 s |
@@ -150,8 +150,10 @@ that. User data, after the secondary header:
 +---------------+---------------+-------------------------------+
 |    Inputs     |    Outputs    |      Commands accepted        |
 +---------------+---------------+-------------------------------+
-|      Commands rejected        |
-+-------------------------------+
+|      Commands rejected        |           Bad tags            |
++-------------------------------+-------------------------------+
+|           Replays             |       Failed handshakes       |
++-------------------------------+-------------------------------+
 ```
 
 | Field | Bits | Value |
@@ -160,8 +162,14 @@ that. User data, after the secondary header:
 | Outputs | 8 | The CAN module's digital outputs 1 to 6, in bits 7 to 2 (`0x01` to `0x20`), 1 = on. Bits 1 and 0 (`0xC0`) are 0. |
 | Commands accepted | 16 | TCs accepted since boot, not counting valid Keep-alives; wraps at 65535 |
 | Commands rejected | 16 | TCs rejected since boot, including invalid Keep-alives; wraps at 65535 |
+| Bad tags | 16 | TCs refused since boot because their tag was wrong or they weren't secured; stops at 65535 |
+| Replays | 16 | TCs refused since boot because their sequence number wasn't new; stops at 65535 |
+| Failed handshakes | 16 | Handshakes that failed at the STM32 since boot; stops at 65535 |
 
-Data length is 9. Inputs is the byte the module last sent in its TxPDO1, and
+Data length is 15. The last three fields are the security counters; see
+[Counters](link_security.md#counters) for what each counts, and why they stop at
+65535 rather than wrap. Until Dec 10, Status ended after Commands rejected, with
+Data length 9. Inputs is the byte the module last sent in its TxPDO1, and
 Outputs the byte the STM32 last sent it in RxPDO1, both unchanged. Outputs is
 what the STM32 commanded: the module doesn't report its outputs back. See
 [peripheral_CAN.md](peripheral_CAN.md) for what is wired to each input.
@@ -281,10 +289,11 @@ the C and Python unit tests both read. This section is the authority: if the
 two ever differ, fix the JSON file.
 
 **Status:** APID `0x010`, sequence count 5, uptime 123456 ms, input 1 on,
-output 2 on, 3 commands accepted, 1 rejected.
+output 2 on, 3 commands accepted, 1 rejected, 4 bad tags, 2 replays, 1 failed
+handshake.
 
 ```text
-08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01
+08 10 c0 05 00 0f 00 01 e2 40 01 02 00 03 00 01 00 04 00 02 00 01
 ```
 
 **Set outputs:** APID `0x020`, sequence count 7, Mask `0x03`, Value `0x01`
@@ -316,7 +325,7 @@ ms, for the Set outputs above, Result 0.
 | `10 20 00 07 00 01 03 01` | 3: SF is `00` |
 | `10 20 c0 07 00 02 03 01` | 4: length doesn't match Data length |
 | `10 20 c0 07 00 01 03 01 00` | 4: one byte more than Data length says |
-| `08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01` at the STM32 | 5: TM sent to the STM32 |
+| `08 10 c0 05 00 0f 00 01 e2 40 01 02 00 03 00 01 00 04 00 02 00 01` at the STM32 | 5: TM sent to the STM32 |
 
 **TCs the STM32 MUST reject with an acknowledgement:**
 
@@ -335,10 +344,10 @@ Until Dec 7 the unknown APID example was `0x030`, which is now Hello.
 | Bytes | Fails |
 | ----- | ----- |
 | `10 20 c0 07 00 01 03 01` | 5: TC sent to the ground station |
-| `08 10 c0 05 00 09 00 01 e2 40 01 02 00 03` | 4: two bytes short of Data length |
-| `08 11 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01` | 6: unknown APID `0x011` |
-| `08 10 c0 05 00 07 00 01 e2 40 01 02 00 03` | 7: Data length 7 for Status |
-| `08 10 c0 05 00 09 00 01 e2 40 41 02 00 03 00 01` | 8: reserved bit `0x40` set in Inputs |
+| `08 10 c0 05 00 0f 00 01 e2 40 01 02 00 03 00 01 00 04 00 02` | 4: two bytes short of Data length |
+| `08 11 c0 05 00 0f 00 01 e2 40 01 02 00 03 00 01 00 04 00 02 00 01` | 6: unknown APID `0x011` |
+| `08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01` | 7: Data length 9 for Status, as before Dec 10 |
+| `08 10 c0 05 00 0f 00 01 e2 40 41 02 00 03 00 01 00 04 00 02 00 01` | 8: reserved bit `0x40` set in Inputs |
 
 ## Security (Slice 3)
 
@@ -354,8 +363,8 @@ handshake, the secured packet layout, and why the handshake follows SIGMA.
   The ChaCha20-Poly1305 nonce comes from it, and the receiver uses it to
   reject replays. The 14-bit sequence count can't do this; see [Sequence
   counts](#sequence-counts).
-- The 16-byte Poly1305 tag goes in the trailer, so this version's largest
-  packet grows to about 40 bytes, still far below fragmentation.
+- The 16-byte Poly1305 tag goes in the trailer, so the largest packet,
+  Status, is 46 bytes secured, still far below fragmentation.
 
 ## Open questions
 

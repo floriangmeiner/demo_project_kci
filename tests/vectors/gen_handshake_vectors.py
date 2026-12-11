@@ -99,7 +99,7 @@ def main() -> None:
         ("Status, STM32 to ground, tm_key", tm, 0,
          packets.tm_headers(packets.APID_STATUS, 1, packets.STATUS_LEN,
                             12845) + bytes((0x04, 0x02)) +
-         struct.pack(">HH", 3, 1)),
+         struct.pack(">HHHHH", 3, 1, 2, 1, 0)),
         ("Command acknowledgement, STM32 to ground, tm_key", tm, 1,
          packets.tm_headers(packets.APID_CMD_ACK, 0, packets.CMD_ACK_LEN,
                             12900) +

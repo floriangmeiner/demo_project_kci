@@ -20,7 +20,7 @@ APID_HELLO_REPLY = 0x031  # TM, handshake
 APID_FINISH = 0x032       # TC, handshake
 
 # Whole packet sizes, headers included
-STATUS_LEN = 16
+STATUS_LEN = 22
 SET_OUTPUTS_LEN = 8
 CMD_ACK_LEN = 15
 KEEPALIVE_LEN = 7
@@ -70,6 +70,10 @@ class Status:
     outputs: int
     cmds_accepted: int
     cmds_rejected: int
+    # Security counters since the STM32 booted, each stopping at 65535
+    bad_tags: int
+    replays: int
+    failed_handshakes: int
 
 
 @dataclass(frozen=True)
@@ -207,10 +211,10 @@ def decode_tm(data: bytes) -> Status | CmdAck | HelloReply:
         return HelloReply(seq, uptime_ms, alg, eph, sig, mac, bytes(data))
 
     if apid == APID_STATUS:
-        inputs, outputs, accepted, rejected = struct.unpack(">BBHH", user)
+        inputs, outputs, *counts = struct.unpack(">BBHHHHH", user)
         if (inputs | outputs) & ~IO_ALL:
             raise Discard(8, "reserved bit set in Inputs or Outputs")
-        return Status(seq, uptime_ms, inputs, outputs, accepted, rejected)
+        return Status(seq, uptime_ms, inputs, outputs, *counts)
 
     tc_apid, tc_seq, result = struct.unpack(">HHB", user)
     if tc_apid & ~APID_MASK or tc_seq & ~SEQ_MASK:

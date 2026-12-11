@@ -629,7 +629,12 @@ Wireshark shows only ciphertext. Record clips.
       fake STM32 that runs the real handshake; `set` needs a session.
       `on`, `off` and `watch` work on the board (Dec 9).
 - [ ] Add security counters to telemetry and show them in the terminal stream
-      (0.5 day): bad tags, replays and failed handshakes.
+      (0.5 day): bad tags, replays and failed handshakes. Dec 10: done and
+      tested on the PC. Status grows to 22 bytes, 46 secured; `status`
+      shows both sides' counters, and `watch` a `SEC` column, marking a
+      line when a counter goes up; see
+      [Counters](documentation/link_security.md#counters). Tick on the
+      board.
 - [ ] Add crypto test coverage (0.5 day): published test vectors (RFC 8439, RFC
       7748, RFC 8032), nonces never repeating, and an injected RNG error
       stopping key generation. The published vectors are done (Dec 5): see

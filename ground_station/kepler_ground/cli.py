@@ -73,6 +73,12 @@ def cmd_daemon(args: argparse.Namespace) -> int:
     return 0
 
 
+def _security(counts: dict) -> str:
+    """One side's security counters, as the status command prints them."""
+    return (f"{counts['bad_tags']} bad tags, {counts['replays']} replays, "
+            f"{counts['failed_handshakes']} failed handshakes")
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     reply = control.request({"cmd": "status"})
     if args.json:
@@ -80,12 +86,12 @@ def cmd_status(args: argparse.Namespace) -> int:
         return 0
     s = reply["status"]
     print(f"STM32:     {'present' if reply['stm32_present'] else 'LOST'}")
-    print(f"Session:   {'up' if reply['session'] else 'none'}  "
-          f"({reply['failed_handshakes']} failed handshakes, "
-          f"{reply['bad_tags']} bad tags, {reply['replays']} replays)")
+    print(f"Session:   {'up' if reply['session'] else 'none'}")
+    print(f"Security:  ground {_security(reply)}")
     if s is None:
         print("No Status received yet")
         return 0
+    print(f"           STM32  {_security(s)}")
     print(f"Inputs:    0x{s['inputs']:02x}  on: {_bits(s['inputs'])}")
     print(f"Outputs:   0x{s['outputs']:02x}  on: {_bits(s['outputs'])}")
     print(f"Commands:  {s['cmds_accepted']} accepted, "

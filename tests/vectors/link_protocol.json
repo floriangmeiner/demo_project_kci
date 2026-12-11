@@ -4,9 +4,10 @@
   "tm": [
     {
       "name": "status",
-      "bytes": "08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01",
+      "bytes": "08 10 c0 05 00 0f 00 01 e2 40 01 02 00 03 00 01 00 04 00 02 00 01",
       "apid": 16, "seq": 5, "uptime_ms": 123456,
-      "inputs": 1, "outputs": 2, "cmds_accepted": 3, "cmds_rejected": 1
+      "inputs": 1, "outputs": 2, "cmds_accepted": 3, "cmds_rejected": 1,
+      "bad_tags": 4, "replays": 2, "failed_handshakes": 1
     },
     {
       "name": "cmd_ack",
@@ -35,7 +36,7 @@
     { "name": "segmented", "bytes": "10 20 00 07 00 01 03 01", "check": 3 },
     { "name": "length_mismatch", "bytes": "10 20 c0 07 00 02 03 01", "check": 4 },
     { "name": "trailing_byte", "bytes": "10 20 c0 07 00 01 03 01 00", "check": 4 },
-    { "name": "tm_at_stm32", "bytes": "08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01", "check": 5 }
+    { "name": "tm_at_stm32", "bytes": "08 10 c0 05 00 0f 00 01 e2 40 01 02 00 03 00 01 00 04 00 02 00 01", "check": 5 }
   ],
 
   "stm32_reject": [
@@ -48,9 +49,9 @@
 
   "ground_discard": [
     { "name": "tc_at_ground", "bytes": "10 20 c0 07 00 01 03 01", "check": 5 },
-    { "name": "status_short", "bytes": "08 10 c0 05 00 09 00 01 e2 40 01 02 00 03", "check": 4 },
-    { "name": "unknown_tm_apid", "bytes": "08 11 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01", "check": 6 },
-    { "name": "status_length_7", "bytes": "08 10 c0 05 00 07 00 01 e2 40 01 02 00 03", "check": 7 },
-    { "name": "status_reserved_bit", "bytes": "08 10 c0 05 00 09 00 01 e2 40 41 02 00 03 00 01", "check": 8 }
+    { "name": "status_short", "bytes": "08 10 c0 05 00 0f 00 01 e2 40 01 02 00 03 00 01 00 04 00 02", "check": 4 },
+    { "name": "unknown_tm_apid", "bytes": "08 11 c0 05 00 0f 00 01 e2 40 01 02 00 03 00 01 00 04 00 02 00 01", "check": 6 },
+    { "name": "status_length_9", "bytes": "08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01", "check": 7 },
+    { "name": "status_reserved_bit", "bytes": "08 10 c0 05 00 0f 00 01 e2 40 41 02 00 03 00 01 00 04 00 02 00 01", "check": 8 }
   ]
 }

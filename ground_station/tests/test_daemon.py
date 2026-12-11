@@ -128,9 +128,10 @@ class FakeStm32:
         self.sock.sendto(self.last_wire, self.ground)
 
     def send_status(self, seq: int, inputs: int = 0, uptime: int = 1000,
-                    secured: bool = True):
+                    secured: bool = True, counters=(0, 0, 0)):
         self.send_tm(tm(packets.APID_STATUS, seq,
-                        struct.pack(">BBHH", inputs, self.outputs, 0, 0),
+                        struct.pack(">BBHHHHH", inputs, self.outputs, 0, 0,
+                                    *counters),
                         uptime), secured)
 
     def count(self, apid: int) -> int:
@@ -264,9 +265,9 @@ def test_replayed_status_is_refused(setup):
 
 def test_flipped_status_is_refused(setup):
     stm32, path, _ = setup
-    wire = bytearray(tm(packets.APID_STATUS, 0, bytes(6)))
+    wire = bytearray(tm(packets.APID_STATUS, 0, bytes(12)))
     wire = bytearray(stm32.tx.wrap(bytes(wire)))
-    wire[16] ^= 0x01                   # a bit of the encrypted Inputs
+    wire[18] ^= 0x01                   # a bit of the encrypted Inputs
     stm32.sock.sendto(bytes(wire), stm32.ground)
     time.sleep(0.3)
     reply = control.request({"cmd": "status"}, path)
@@ -351,7 +352,7 @@ def test_other_address_is_discarded(setup):
     stm32, path, gs = setup
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
         other.bind(("127.0.0.1", 0))
-        other.sendto(tm(packets.APID_STATUS, 0, bytes(6)),
+        other.sendto(tm(packets.APID_STATUS, 0, bytes(12)),
                      ("127.0.0.1", gs.link.sock.getsockname()[1]))
         time.sleep(0.3)
     reply = control.request({"cmd": "status"}, path)
@@ -402,6 +403,25 @@ def test_watch_reports_restart(setup):
     assert got[1]["restarted"] is True
     assert got[1]["missed"] == 0
     assert control.request({"cmd": "status"}, path)["status_gaps"] == 0
+    events.close()
+
+
+def test_watch_and_status_show_both_sides_counters(setup):
+    stm32, path, _ = setup
+    events = start_watch(path)
+    stm32.send_status(seq=0, counters=(3, 2, 1))
+    stm32.sock.sendto(stm32.last_wire, stm32.ground)   # a replay
+    stm32.send_status(seq=1, counters=(3, 2, 1))
+    got = next_statuses(events, 2)
+    assert [(e["bad_tags"], e["replays"], e["failed_handshakes"])
+            for e in got] == [(3, 2, 1)] * 2
+    assert got[0]["ground"]["replays"] == 0
+    assert got[1]["ground"]["replays"] == 1
+    reply = control.request({"cmd": "status"}, path)
+    s = reply["status"]
+    assert (s["bad_tags"], s["replays"], s["failed_handshakes"]) == (3, 2, 1)
+    assert (reply["bad_tags"], reply["replays"],
+            reply["failed_handshakes"]) == (0, 1, 0)
     events.close()
 
 

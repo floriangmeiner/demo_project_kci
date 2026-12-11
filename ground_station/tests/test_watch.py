@@ -7,7 +7,9 @@ T0 = 1_700_000_000.0
 def status(**kw):
     e = dict(type="status", time=T0, interval_ms=500, missed=0,
              restarted=False, seq=1, uptime_ms=5000, inputs=0x10,
-             outputs=0, cmds_accepted=0, cmds_rejected=0)
+             outputs=0, cmds_accepted=0, cmds_rejected=0,
+             bad_tags=0, replays=0, failed_handshakes=0,
+             ground=dict(bad_tags=0, replays=0, failed_handshakes=0))
     e.update(kw)
     return e
 
@@ -24,7 +26,7 @@ def body(line: str) -> str:
 def test_first_status_has_no_intervals_or_changes():
     [line] = WatchView().feed(status(interval_ms=None, seq=42))
     assert body(line) == ("seq    42                  IN 0 0 0 0 1 0  "
-                          "OUT 0 0 0 0 0 0")
+                          "OUT 0 0 0 0 0 0  SEC 0/0/0")
 
 
 def test_both_intervals_are_shown():
@@ -40,6 +42,7 @@ def test_columns_line_up_with_header():
     [line] = v.feed(status(seq=2, uptime_ms=5500, interval_ms=762))
     assert line.index("IN ") == HEADER.index("IN ")
     assert line.index("OUT ") == HEADER.index("OUT ")
+    assert line.index("SEC ") == HEADER.index("SEC ")
     assert line.index("+500") + 4 == HEADER.index("stm32") + 5
     assert line.index("+762") + 4 == HEADER.index("rx") + 2
 
@@ -64,7 +67,7 @@ def test_unchanged_status_has_no_notes():
     v = WatchView()
     v.feed(status())
     [line] = v.feed(status(seq=2))
-    assert line.endswith("OUT 0 0 0 0 0 0")
+    assert line.endswith("OUT 0 0 0 0 0 0  SEC 0/0/0")
 
 
 def test_late_only_past_the_limit():
@@ -134,3 +137,51 @@ def test_stale_shown_once_a_second_then_cleared():
 
 def test_idle_before_any_status_prints_nothing():
     assert WatchView().feed(idle(None)) == []
+
+
+# --- Security counters --------------------------------------------------------
+
+def test_stm32_counters_are_shown():
+    [line] = WatchView().feed(status(bad_tags=3, replays=2,
+                                     failed_handshakes=1))
+    assert line.endswith("SEC 3/2/1")   # the first line marks nothing
+
+
+def test_stm32_counter_going_up_is_marked():
+    v = WatchView()
+    v.feed(status(bad_tags=3))
+    [line] = v.feed(status(seq=2, uptime_ms=5500, bad_tags=5, replays=1))
+    assert line.endswith("STM32 BAD TAGS +2, STM32 REPLAYS +1")
+
+
+def test_unchanged_counters_mark_nothing():
+    v = WatchView()
+    v.feed(status(bad_tags=3))
+    [line] = v.feed(status(seq=2, uptime_ms=5500, bad_tags=3))
+    assert line.endswith("SEC 3/0/0")
+
+
+def test_stm32_restart_is_not_a_drop_or_a_rise():
+    v = WatchView()
+    v.feed(status(bad_tags=3, uptime_ms=90_000))
+    [line] = v.feed(status(seq=0, uptime_ms=600, restarted=True,
+                           failed_handshakes=1))
+    assert "FAILED HANDSHAKES" not in line
+    assert "SEC 0/0/1" in line
+
+
+def test_ground_counter_going_up_is_marked():
+    v = WatchView()
+    v.feed(status())
+    ground = dict(bad_tags=0, replays=0, failed_handshakes=1)
+    [line] = v.feed(status(seq=2, uptime_ms=5500, ground=ground))
+    assert line.endswith("GROUND FAILED HANDSHAKES +1")
+
+
+def test_ground_counter_is_marked_across_a_restart():
+    v = WatchView()
+    v.feed(status(uptime_ms=90_000))
+    ground = dict(bad_tags=1, replays=0, failed_handshakes=0)
+    [line] = v.feed(status(seq=0, uptime_ms=600, restarted=True,
+                           ground=ground))
+    assert "GROUND BAD TAGS +1" in line

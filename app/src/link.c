@@ -62,8 +62,8 @@ static sec_rx_t rx;   /* tc_key */
 static uint32_t last_hello_ms;
 static bool hello_answered;
 
-/* Security events since boot. Only logged for now; Status carries them
- * once the counters item is done. */
+/* Security events since boot, logged and sent in Status, which stops each
+ * at 65535. 32 bits here, so they can't wrap first. */
 static uint32_t bad_tags;
 static uint32_t replays;
 static uint32_t failed_handshakes;
@@ -180,6 +180,9 @@ static void send_status(const io_snapshot_t *io)
     .outputs = io->outputs,
     .cmds_accepted = cmds_accepted,
     .cmds_rejected = cmds_rejected,
+    .bad_tags = bad_tags,
+    .replays = replays,
+    .failed_handshakes = failed_handshakes,
   };
   uint8_t buf[PKT_MAX_LEN];
   send_secured(buf, pkt_encode_status(buf, sizeof(buf), seq_status++, &s));

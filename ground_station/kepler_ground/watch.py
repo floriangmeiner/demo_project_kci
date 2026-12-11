@@ -11,6 +11,10 @@ with two intervals since the previous Status, in ms:
 A late rx with a normal stm32 interval means the network held the packet
 up, for example Wi-Fi power saving; a late stm32 interval means the
 firmware did. While no Status arrives, a STALE line follows every second.
+
+SEC shows the STM32's security counters from Status: bad tags, replays and
+failed handshakes since it booted. A line is marked when one of them goes
+up, or one of the ground station's own, such as "GROUND BAD TAGS +1".
 """
 from __future__ import annotations
 
@@ -26,9 +30,15 @@ STALE_REPEAT_MS = 1000
 UPTIME_MOD = 1 << 32
 
 HEADER = (f"{'time':<14}{'seq':<11}{'stm32':>6}  {'rx':>6}  "
-          "IN 1 2 3 4 5 6  OUT 1 2 3 4 5 6")
+          "IN 1 2 3 4 5 6  OUT 1 2 3 4 5 6  SEC tag/rpl/hs")
 LEGEND = ("stm32: ms since the last Status by the STM32's clock; "
-          "rx: ms between arrivals here")
+          "rx: ms between arrivals here\n"
+          "SEC: the STM32's bad tags, replays and failed handshakes "
+          "since boot")
+
+# The security counters, and how a line names one that went up
+COUNTERS = (("bad_tags", "BAD TAGS"), ("replays", "REPLAYS"),
+            ("failed_handshakes", "FAILED HANDSHAKES"))
 
 
 def _bits(byte: int) -> str:
@@ -40,6 +50,11 @@ def _changes(old: int, new: int, name: str) -> list[str]:
     return [f"{name} {n} {'on' if new & packets.io_bit(n) else 'off'}"
             for n in range(1, packets.IO_COUNT + 1)
             if (old ^ new) & packets.io_bit(n)]
+
+
+def _rises(old: dict, new: dict, who: str) -> list[str]:
+    return [f"{who} {name} +{new[key] - old[key]}"
+            for key, name in COUNTERS if new[key] > old[key]]
 
 
 def _clock(t: float) -> str:
@@ -76,7 +91,9 @@ class WatchView:
                  (e["uptime_ms"] - old["uptime_ms"]) % UPTIME_MOD)
         line = (f"{_clock(e['time'])}  seq {e['seq']:5d}  "
                 f"{_interval(stm32):>6}  {_interval(rx):>6}  "
-                f"IN {_bits(e['inputs'])}  OUT {_bits(e['outputs'])}")
+                f"IN {_bits(e['inputs'])}  OUT {_bits(e['outputs'])}  "
+                f"SEC {e['bad_tags']}/{e['replays']}/"
+                f"{e['failed_handshakes']}")
 
         notes = []
         if e["restarted"]:
@@ -88,8 +105,12 @@ class WatchView:
         elif rx is not None and rx > LATE_MS:
             notes.append("LATE" if stm32 is None else "LATE (network)")
         if old is not None and not e["restarted"]:
+            notes += _rises(old, e, "STM32")
             notes += _changes(old["inputs"], e["inputs"], "in")
             notes += _changes(old["outputs"], e["outputs"], "out")
+        if old is not None:
+            # The ground station's counters don't restart with the STM32
+            notes += _rises(old["ground"], e["ground"], "GROUND")
         if notes:
             line += "  " + ", ".join(notes)
 

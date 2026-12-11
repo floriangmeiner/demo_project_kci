@@ -26,11 +26,11 @@
 #define PKT_APID_FINISH       0x032u  /* TC, handshake */
 
 /* Whole packet sizes, headers included */
-#define PKT_STATUS_LEN        16u
+#define PKT_STATUS_LEN        22u
 #define PKT_SET_OUTPUTS_LEN   8u
 #define PKT_CMD_ACK_LEN       15u
 #define PKT_KEEPALIVE_LEN     7u
-#define PKT_MAX_LEN           16u   /* of the packets above */
+#define PKT_MAX_LEN           22u   /* of the packets above */
 
 /* Header sizes */
 #define PKT_PRIMARY_LEN       6u
@@ -56,6 +56,10 @@ typedef struct {
   uint8_t  outputs;        /* PKT_IO bits */
   uint16_t cmds_accepted;
   uint16_t cmds_rejected;
+  /* Security counters: the encoder stops each at 65535 */
+  uint32_t bad_tags;
+  uint32_t replays;
+  uint32_t failed_handshakes;
 } pkt_status_t;
 
 typedef struct {

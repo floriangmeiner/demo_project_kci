@@ -17,7 +17,8 @@ on Dec 9:
 - After a reset, the daemon's Hellos go unanswered until the STM32 has
   booted, and the session is back about 2.5 s after the reset.
 - `on`, `off` and `watch` work over the secured link.
-- A `tcpdump` capture shows secured Status packets of 40 bytes every 500 ms
+- A `tcpdump` capture shows secured Status packets of 40 bytes (before the
+  counters made them 46) every 500 ms
   and secured Keep-alives of 31 bytes every second. The 14 bytes of headers
   are readable and the rest is ciphertext; see [What an eavesdropper
   sees](#what-an-eavesdropper-sees).
@@ -45,8 +46,8 @@ What the code does:
 - `app/src/link.c` and the daemon run it all: the session lifetime below,
   the 500 ms Hello limit, and the refusal of plain commands.
 
-Not yet: the [counters](#counters) in Status (logged only, on the STM32;
-in `kepler-ground status`, on the ground), and the attacker tool.
+The [counters](#counters) are in Status since Dec 10, tested on the PC but
+not yet on the board. Not yet: the attacker tool.
 
 ## Goals
 
@@ -248,7 +249,7 @@ packet can still be routed and counted, but it's authenticated.
 ```
 
 - **Data length** counts everything after the primary header, as before. A
-  secured Status is 6 + 8 + 10 + 16 = 40 bytes.
+  secured Status is 6 + 8 + 16 + 16 = 46 bytes.
 - **Sequence number:** 64 bits, big-endian. Each sender keeps one per session,
   starting at 0 and adding 1 for every secured packet it sends, of any APID.
   A sender ends the session rather than send number 2^64 - 1, which at two
@@ -273,7 +274,7 @@ the tag, but they can still see:
 So a watcher can tell when a command is sent, but not what it does. Hiding
 that would need padding and cover traffic, which this demo doesn't need. A
 capture on the board on Dec 9 shows exactly this. A secured Status, for
-example:
+example, from before the counters made it 46 bytes:
 
 ```text
 08 10 c3 2b 00 21 | 00 00 00 00 00 00 03 2b | 1d ad fa ... | ... 86 a9 f7 83
@@ -450,10 +451,31 @@ handshake is never finished.
 ## Counters
 
 The STM32 adds three 16-bit counters to Status, each counting since boot and
-stopping at 65535: bad tags, replays and failed handshakes. `kepler-ground
-watch` shows them, and marks a line when one goes up. The ground station keeps
-the same counters for what it receives. The new Status layout goes in
-[link_protocol.md](link_protocol.md) with the code.
+stopping at 65535: bad tags, replays and failed handshakes. The layout is in
+[link_protocol.md](link_protocol.md#0x010-status). They stop rather than
+wrap, so a flood of forged packets can't bring a counter back to a small
+number that looks harmless.
+
+| Counter | Counts at the STM32 |
+| ------- | ------------------- |
+| Bad tags | A TC other than Hello and Finish, in a session, that fails its tag or is too short to be secured. A plain command counts here. |
+| Replays | A TC whose tag is right but whose sequence number isn't above the last one accepted |
+| Failed handshakes | A Hello the STM32 couldn't answer: an RNG error, a low-order ephemeral key, or no identity key. And a Finish that doesn't check out: no Hello answered before it, or a wrong MAC or signature. |
+
+Not counted: a TC with no session, a Hello or Finish of the wrong length or
+suite, and a Hello less than 500 ms after the last. They're dropped and logged.
+Counting them would let anyone raise a counter with packets that can't do
+anything.
+
+The ground station keeps the same three counters for what it receives: bad
+tags and replays for TM, and failed handshakes for Hello replies that don't
+check out. They count since the daemon started.
+
+- `kepler-ground status` shows both sides' counters.
+- `kepler-ground watch` shows the STM32's in a `SEC` column, as bad
+  tags/replays/failed handshakes. It marks a line when a counter on either
+  side goes up, for example `STM32 BAD TAGS +1` or `GROUND REPLAYS +1`. The
+  STM32's counters start again from 0 when it restarts, which isn't marked.
 
 ## Handling secrets
 

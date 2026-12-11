@@ -35,7 +35,8 @@ def test_status_vector_decodes():
     assert packets.decode_tm(bytes.fromhex(v["bytes"])) == Status(
         seq=v["seq"], uptime_ms=v["uptime_ms"], inputs=v["inputs"],
         outputs=v["outputs"], cmds_accepted=v["cmds_accepted"],
-        cmds_rejected=v["cmds_rejected"])
+        cmds_rejected=v["cmds_rejected"], bad_tags=v["bad_tags"],
+        replays=v["replays"], failed_handshakes=v["failed_handshakes"])
 
 
 def test_cmd_ack_vector_decodes():
