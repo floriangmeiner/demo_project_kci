@@ -21,6 +21,7 @@
 #include "identity.h"
 #include "io_state.h"
 #include "link_handshake.h"
+#include "link_hello.h"
 #include "link_packet.h"
 #include "link_secure.h"
 #include "lwip/netif.h"
@@ -58,9 +59,8 @@ static bool session;
 static sec_tx_t tx;   /* tm_key */
 static sec_rx_t rx;   /* tc_key */
 
-/* When the last Hello was answered, for LINK_HELLO_GAP_MS */
-static uint32_t last_hello_ms;
-static bool hello_answered;
+/* When the last Hello reached the RNG, for LINK_HELLO_GAP_MS */
+static hello_gap_t hello_gap;
 
 /* Security events since boot, logged and sent in Status, which stops each
  * at 65535. 32 bits here, so they can't wrap first. */
@@ -188,44 +188,43 @@ static void send_status(const io_snapshot_t *io)
   send_secured(buf, pkt_encode_status(buf, sizeof(buf), seq_status++, &s));
 }
 
-/* Step 1 of the spec's "STM32, on a Hello", then the rest through
- * hs_respond() */
+/* Answers a Hello through hello_answer(), which link_hello.c keeps
+ * testable on the host, and sends the reply */
 static void handle_hello(size_t len)
 {
   uint32_t now = osKernelGetTickCount();
-  if (len != HS_HELLO_LEN || rx_buf[PKT_PRIMARY_LEN] != HS_SUITE_1) {
+  uint8_t reply[HS_REPLY_LEN];
+  unsigned why;
+  hello_result_t r = hello_answer(&hello_gap, LINK_HELLO_GAP_MS, rx_buf, len,
+                                  now, seq_hello_reply, reply, &pending,
+                                  &why);
+  if (hello_failed(r)) {
+    failed_handshakes++;
+  }
+  switch (r) {
+  case HELLO_ANSWERED:
+    seq_hello_reply++;
+    send_packet(reply, sizeof(reply));
+    LOG("Link: Hello answered in %u ms", osKernelGetTickCount() - now);
+    break;
+  case HELLO_DROPPED:
     LOG_WARN("Link: dropped a Hello of %u bytes or another suite",
              (unsigned)len);
-    return;
-  }
-  if (hello_answered && now - last_hello_ms < LINK_HELLO_GAP_MS) {
+    break;
+  case HELLO_TOO_SOON:
     LOG_WARN("Link: Hello ignored, less than %u ms after the last",
              (unsigned)LINK_HELLO_GAP_MS);
-    return;
-  }
-  hello_answered = true;
-  last_hello_ms = now;
-
-  uint8_t secret[HS_KEY_LEN];
-  rng_result_t rng = rng_fill(secret, sizeof(secret));
-  if (rng != RNG_OK) {
-    failed_handshakes++;
-    LOG_ERROR("Link: handshake failed, RNG error %u", (unsigned)rng);
-    return;
-  }
-
-  uint8_t reply[HS_REPLY_LEN];
-  hs_result_t r = hs_respond(rx_buf, len, secret, seq_hello_reply, now,
-                             reply, &pending);
-  if (r != HS_OK) {
-    failed_handshakes++;
+    break;
+  case HELLO_RNG_ERROR:
+    LOG_ERROR("Link: handshake failed, RNG error %u, %u so far", why,
+              (unsigned)failed_handshakes);
+    break;
+  default:
     LOG_WARN("Link: handshake failed on the Hello, result %u, %u so far",
-             (unsigned)r, (unsigned)failed_handshakes);
-    return;
+             why, (unsigned)failed_handshakes);
+    break;
   }
-  seq_hello_reply++;
-  send_packet(reply, sizeof(reply));
-  LOG("Link: Hello answered in %u ms", osKernelGetTickCount() - now);
+  (void)why;   /* only read by the logs, which FW_SYSVIEW=0 removes */
 }
 
 static void handle_finish(size_t len)

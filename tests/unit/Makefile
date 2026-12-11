@@ -78,6 +78,20 @@ $(OUT)/test_link_handshake: test_link_handshake.c \
 	$(HOST_CC) $(CFLAGS) -Ifixtures -DLINK_TEST_KEY=1 $(filter %.c,$^) \
 	  $(LDFLAGS) -o $@
 
+# Answering a Hello, with a fake RNG in place of rng_hw.c and the same
+# RFC 8032 keys as test_identity
+$(OUT)/test_link_hello: test_link_hello.c $(ROOT)/app/src/link_hello.c \
+               $(ROOT)/app/inc/link_hello.h $(ROOT)/app/src/rng.c \
+               $(ROOT)/app/inc/rng.h $(ROOT)/app/src/link_handshake.c \
+               $(ROOT)/app/inc/link_handshake.h \
+               $(ROOT)/app/src/link_packet.c $(ROOT)/app/inc/link_packet.h \
+               $(ROOT)/app/src/identity.c fixtures/link_keys.h \
+               $(MONO)/monocypher.c $(MONO)/optional/monocypher-ed25519.c \
+               $(GEN)/link_handshake_vectors.h $(UNITY)/unity.c Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(CFLAGS) -Ifixtures -DLINK_TEST_KEY=1 $(filter %.c,$^) \
+	  $(LDFLAGS) -o $@
+
 # Secured packets against the "secured" vectors in link_handshake.json
 $(OUT)/test_link_secure: test_link_secure.c $(ROOT)/app/src/link_secure.c \
                $(ROOT)/app/inc/link_secure.h $(MONO)/monocypher.c \

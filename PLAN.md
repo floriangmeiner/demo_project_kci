@@ -635,13 +635,14 @@ Wireshark shows only ciphertext. Record clips.
       line when a counter goes up; see
       [Counters](documentation/link_security.md#counters). Tick on the
       board.
-- [ ] Add crypto test coverage (0.5 day): published test vectors (RFC 8439, RFC
+- [x] Add crypto test coverage (0.5 day): published test vectors (RFC 8439, RFC
       7748, RFC 8032), nonces never repeating, and an injected RNG error
       stopping key generation. The published vectors are done (Dec 5): see
       [Crypto test vectors](documentation/build_system.md#crypto-test-vectors).
-      Nonces never repeating is tested on both ends (Dec 9). Still to do:
-      an injected RNG error stopping a handshake in `linkTask`; `rng.c`'s
-      own errors are tested.
+      Nonces never repeating is tested on both ends (Dec 9). An injected
+      RNG error stopping a handshake is tested since Dec 11: `linkTask`'s
+      Hello handling moved to `app/src/link_hello.c`, tested with a fake
+      RNG; see [Hello tests](documentation/build_system.md#hello-tests).
 - [ ] Build the attacker tool on the Pi 5 (0.5 day): one Python UDP proxy
       between the STM32 and the daemon, with `replay`, `flip-bit` and
       `swap-key` modes.
@@ -674,6 +675,9 @@ Wireshark shows only ciphertext. Record clips.
   about 2.5 s after a reset. `on`, `off` and `watch` work, and a `tcpdump`
   capture shows only the headers in the clear. `linkTask` uses 593 of its
   2048 words of stack.
+- Dec 11: `linkTask`'s Hello handling moved into `app/src/link_hello.c`,
+  with 11 host tests that inject each RNG error. With the fake RNG handing
+  out the vector's secret, the Hello reply matches `link_handshake.json`.
 
 ## Slice 4 (week of Dec 14): Signed Boot
 

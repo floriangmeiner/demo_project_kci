@@ -637,7 +637,10 @@ functions from the optional file. The Slice 4 bootloader uses the same ones.
   ephemeral key, a replayed Finish, a replayed and a reordered secured
   packet, an unencrypted command, an RNG error. The RNG wrapper's own
   errors are tested since Dec 7, with a fake RNG; see [Firmware crypto
-  tests](build_system.md#firmware-crypto-tests).
+  tests](build_system.md#firmware-crypto-tests). Since Dec 11, every RNG
+  error is also tested stopping the handshake: no reply, nothing pending,
+  a failed handshake counted, and the next Hello answered; see [Hello
+  tests](build_system.md#hello-tests).
 - **Nonces never repeat:** the sender's sequence number only goes up, and the
   session ends before it could wrap.
 

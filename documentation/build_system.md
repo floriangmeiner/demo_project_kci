@@ -245,8 +245,9 @@ checked in seconds without the board.
   `test_crypto_primitives.c` tests Monocypher itself, so it's linked with
   Monocypher instead. `test_identity.c` is linked with Monocypher too, with
   `tests/unit/fixtures/link_keys.h` in place of the generated key header,
-  `test_link_handshake.c` with all of those and `link_packet.c`, and
-  `test_link_secure.c` with Monocypher and the handshake vectors.
+  `test_link_handshake.c` with all of those and `link_packet.c`,
+  `test_link_secure.c` with Monocypher and the handshake vectors, and
+  `test_link_hello.c` with the handshake's files, `rng.c` and a fake RNG.
 - **Fakes for hardware.** A module that touches registers keeps them in a
   separate file, which the test replaces. `rng.c` holds the RNG wrapper's
   logic and `rng_hw.c` its registers, so `test_rng.c` fakes the two
@@ -397,6 +398,35 @@ ChaCha20-Poly1305 has no randomness, so these are fixed bytes too.
   after the fake restarts, the daemon ends the session and runs a new
   handshake; and a plain, replayed or flipped Status is refused and
   counted.
+
+### Hello tests
+
+`app/src/link_hello.c` holds what `linkTask` does with a Hello before and
+around the handshake: the length and suite check, the 500 ms gap, the
+ephemeral secret from `rng_fill()`, then `hs_respond()`. `link.c` only
+sends the reply and logs. Split out on Dec 11, so an RNG error in the
+middle of a handshake can be tested without the board.
+
+`tests/unit/test_link_hello.c` (11 tests) links it with the real `rng.c`,
+`link_handshake.c` and `identity.c`, and fakes the two `rng_hw_*`
+functions. The fake hands out the ephemeral secret from
+`link_handshake.json`, low byte first as `rng.c` reads words, so a good run
+must give the vector's Hello reply byte for byte, which it does. Or it fails
+on a chosen read. The tests check that:
+
+- each RNG error (seed, clock, timeout, and a stuck generator) stops the
+  handshake: no reply written, nothing pending, the RNG restarted, and the
+  result counted as a failed handshake;
+- an error on the last of the eight words stops it too, so a partial
+  secret is never used;
+- a Finish after an RNG error is refused, as there's nothing pending;
+- an RNG error leaves an earlier pending handshake as it was;
+- the next Hello after an RNG error, once the gap is over, is answered;
+- a Hello that failed at the RNG still starts the gap, and a Hello inside
+  the gap reads nothing from the RNG;
+- the gap works across the tick counter wrapping;
+- a Hello of the wrong length or suite reads nothing from the RNG and starts
+  no gap.
 
 On Dec 9 every test passed, the C code matching the Python vectors at the
 first run. The daemon tests take about 20 s, mostly waiting out the 1.5 s
