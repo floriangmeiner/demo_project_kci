@@ -258,18 +258,35 @@ The CANopen module and the outputs' behavior on link loss are still open; see
 
 ## Status at a glance
 
-| Slice | Week of          | Focus                                   | Working days | Status      |
-| ----- | ---------------- | --------------------------------------- | ------------ | ----------- |
-| -     | Nov 2 to Nov 6   | CubeMX configuration, MPU, design docs  | -            | Done        |
-| 1     | Nov 26           | Bring-up and CAN smoke test             | 2            | Done        |
-| 2     | Nov 30           | Unencrypted end-to-end                  | 3            | Not started |
-| 3     | Dec 7            | Secure link and link attacks            | 3 to 4       | Not started |
-| 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 3            | Not started |
-| 5     | Dec 21           | CANopen                                 | 2            | Not started |
-| -     | Dec 28           | Off or catch-up                         | -            | -           |
-| 6     | Jan 4            | QSPI A/B slots and recovery             | 3            | Not started |
-| 7, 8  | Jan 11           | TFTP updates, ATECC608 device identity  | 3.5          | Not started |
-| 9     | Jan 18           | Docs and video                          | 2            | Not started |
+| Order | Slice | Planned week     | Focus                                   | Working days | Status      |
+| ----- | ----- | ---------------- | --------------------------------------- | ------------ | ----------- |
+| -     | -     | Nov 2 to Nov 6   | CubeMX configuration, MPU, design docs  | -            | Done        |
+| -     | 1     | Nov 26           | Bring-up and CAN smoke test             | 2            | Done        |
+| -     | 2     | Nov 30           | Unencrypted end-to-end                  | 3            | In progress |
+| -     | 3     | Dec 7            | Secure link and link attacks            | 3 to 4       | In progress |
+| 1     | 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 3            | Not started |
+| 2     | 6     | Jan 4            | QSPI A/B slots and recovery             | 3            | Not started |
+| 3     | 7     | Jan 11           | Firmware updates over TFTP              | 1.5          | Not started |
+| 4     | 8     | Jan 11           | ATECC608 device identity                | 2            | Not started |
+| 5     | 9     | Jan 18           | Build demo video, docs and video        | 2, plus the deferred Slice 3 items | Not started |
+| 6     | 5     | Dec 21           | CANopen monitoring                      | 2            | Not started |
+| -     | -     | Dec 28           | Off or catch-up                         | -            | -           |
+
+**Order changed on Dec 11.** The Order column is the sequence from here on:
+signed boot, then the QSPI A/B slots, firmware updates over TFTP and the
+ATECC608 device identity, then the demo video, then CANopen monitoring. The
+planned weeks are the original schedule and haven't been redone; the slices
+keep their numbers so links to them still work.
+
+- TFTP comes before the ATECC608 because it needs Slice 6's slots and
+  bootloader install, and finishes the update chain while that code is
+  fresh. The ATECC608 only changes who signs the handshake, so it doesn't
+  depend on the others, and its permanent key lock can't hold them up.
+- The ATECC608 refusing to give up its key is Slice 8's last item, recorded
+  as a clip there.
+- The Build demo video step takes the Slice 3 items deferred on Dec 11: the
+  attacker tool, the link attack demos and GitHub Actions.
+- Slice 5 comes after the video. Slice 2 stays open for its last item.
 
 ## Ground rules
 
@@ -585,7 +602,7 @@ Slice 5.
 
 ## Slice 3 (week of Dec 7): Secure Link and Link Attacks
 
-**Estimate:** 3 to 4 working days. **Status:** Not started
+**Estimate:** 3 to 4 working days. **Status:** In progress (started Dec 4)
 
 **Done when:** replay, bit-flip and man-in-the-middle attacks fail visibly, and
 Wireshark shows only ciphertext. Record clips.
@@ -645,13 +662,15 @@ Wireshark shows only ciphertext. Record clips.
       RNG; see [Hello tests](documentation/build_system.md#hello-tests).
 - [ ] Build the attacker tool on the Pi 5 (0.5 day): one Python UDP proxy
       between the STM32 and the daemon, with `replay`, `flip-bit` and
-      `swap-key` modes.
+      `swap-key` modes. Deferred Dec 11 to the Build demo video step.
 - [ ] Build the link attack demos as pytest tests (0.5 day): the link rows in
       [Security demos](#security-demos). Capture with `tcpdump` on the Pi and
-      view the result in Wireshark on the laptop.
+      view the result in Wireshark on the laptop. Deferred Dec 11 to the
+      Build demo video step.
 - [ ] GitHub Actions (0.5 day): build the firmware in a container pinned to the
       same compiler version as local (13.2.1), and run the host unit tests with
-      `make test`. CI doesn't check out the private submodule.
+      `make test`. CI doesn't check out the private submodule. Deferred Dec
+      11 to the Build demo video step.
 
 **Notes:**
 
@@ -678,6 +697,13 @@ Wireshark shows only ciphertext. Record clips.
 - Dec 11: `linkTask`'s Hello handling moved into `app/src/link_hello.c`,
   with 11 host tests that inject each RNG error. With the fake RNG handing
   out the vector's secret, the Hello reply matches `link_handshake.json`.
+- Dec 11: the attacker tool, the link attack demos and GitHub Actions are
+  deferred to a later step, **Build demo video**, not yet scheduled; see
+  [Slice 9](#slice-9-week-of-jan-18-docs-and-video). The defences they'd
+  show are already tested on the PC, so nothing else waits for them. Until
+  then, this slice's "Done when" is only partly met: the attacks fail in
+  the tests, and Wireshark shows only ciphertext, but no clips are
+  recorded. What's left here is ticking the counters item on the board.
 
 ## Slice 4 (week of Dec 14): Signed Boot
 
@@ -837,6 +863,12 @@ Fri Jan 22, 2027.**
 
 **Notes:**
 
+- Dec 11: the **Build demo video** step takes three items deferred from
+  [Slice 3](#slice-3-week-of-dec-7-secure-link-and-link-attacks): the
+  attacker tool, the link attack demos with their clips, and GitHub
+  Actions. Its date isn't set yet; it may come before this slice or be
+  part of it.
+
 ## Not scheduled
 
 These are cut from the current schedule. Add them back only if every slice is
@@ -940,6 +972,11 @@ When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
 
+- **Dec 11, 2026:** New order: signed boot (Slice 4), QSPI A/B slots (6),
+  TFTP updates (7), ATECC608 device identity (8), then the demo video (9),
+  then CANopen monitoring (5). See [Status at a glance](#status-at-a-glance).
+- **Dec 11, 2026:** Deferred Slice 3's attacker tool, link attack demos and
+  GitHub Actions to a later step, Build demo video.
 - **Dec 3, 2026:** The red and green LEDs now only show the boot state:
   flashing together in the bootloader, alternating on a bootloader error, and
   solid green or red for application A or B. This replaces the per-version
