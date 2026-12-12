@@ -5,6 +5,8 @@
  * Each test builds an image in a buffer exactly the region's size, so
  * AddressSanitizer fails any read past the region. Images are signed here
  * with Monocypher, using RFC 8032 TEST 1's public test key as the boot key.
+ * The images in boot_image.json come from tools/boot/sign_image.py, so
+ * passing them shows the signer and this check agree.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +16,7 @@
 #include "boot_vectors.h"
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
+#include "boot_image_vectors.h"
 
 /* The application's place, as in mk/layout.mk, with a smaller region so
  * the tests stay quick */
@@ -308,6 +311,50 @@ static void test_a_signed_image_with_a_reset_handler_outside_fails(void)
   TEST_ASSERT_EQUAL(BOOT_IMAGE_BAD_VECTORS, check());
 }
 
+/* --- The shared vectors, signed by sign_image.py ------------------------ */
+
+static void test_images_from_the_signing_script_pass(void)
+{
+  for (size_t i = 0; i < CRYPTO_IMAGE_COUNT; i++) {
+    const image_vector_t *v = &CRYPTO_IMAGE[i];
+    build(v->region_size, 8u);   /* a buffer the region's size */
+    memcpy(image, v->image, v->image_len);
+
+    rules.load_address = (uint32_t)v->load_address;
+    rules.public_key = v->public_key;
+    boot_image_info_t info = {0};
+    TEST_ASSERT_EQUAL_MESSAGE(BOOT_IMAGE_OK,
+                              boot_image_check(image, &rules, &info),
+                              v->source);
+    TEST_ASSERT_EQUAL_UINT32(v->program_len, info.program_size);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)v->version, info.version);
+    TEST_ASSERT_EQUAL_MEMORY(v->program, image + BOOT_IMAGE_HEADER_SIZE,
+                             v->program_len);
+  }
+}
+
+static void test_the_vectors_key_matches_its_seed(void)
+{
+  /* Monocypher and cryptography derive the same public key */
+  uint8_t seed[32], sk[64], pk[32];
+  memcpy(seed, CRYPTO_IMAGE[0].seed, sizeof seed);
+  crypto_ed25519_key_pair(sk, pk, seed);
+  TEST_ASSERT_EQUAL_MEMORY(CRYPTO_IMAGE[0].public_key, pk, sizeof pk);
+}
+
+static void test_monocypher_signs_the_same_image(void)
+{
+  /* Ed25519 is deterministic: re-signing the vector's header and program
+   * with Monocypher must give the signing script's signature */
+  const image_vector_t *v = &CRYPTO_IMAGE[0];
+  uint8_t seed[32], sk[64], pk[32], sig[64];
+  memcpy(seed, v->seed, sizeof seed);
+  crypto_ed25519_key_pair(sk, pk, seed);
+  size_t n = v->image_len - BOOT_IMAGE_SIG_SIZE;
+  crypto_ed25519_sign(sig, sk, v->image, n);
+  TEST_ASSERT_EQUAL_MEMORY(v->image + n, sig, sizeof sig);
+}
+
 /* --- Names --------------------------------------------------------------- */
 
 static void test_every_result_has_its_own_name(void)
@@ -349,6 +396,9 @@ int main(void)
   RUN_TEST(test_an_unsigned_image_fails);
   RUN_TEST(test_a_signed_image_with_a_bad_stack_pointer_fails);
   RUN_TEST(test_a_signed_image_with_a_reset_handler_outside_fails);
+  RUN_TEST(test_images_from_the_signing_script_pass);
+  RUN_TEST(test_the_vectors_key_matches_its_seed);
+  RUN_TEST(test_monocypher_signs_the_same_image);
   RUN_TEST(test_every_result_has_its_own_name);
   return UNITY_END();
 }

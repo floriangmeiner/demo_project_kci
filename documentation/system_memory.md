@@ -112,10 +112,11 @@ application, both check in this order:
    inside the program, before jumping.
 
 **Development builds** need both stages on the board, because the
-application no longer starts from the reset address. `make` will sign stage
-2 and every application build with a test boot key from the git-ignored
-`keys/`, like the link's test keys. The stages are loaded once, and a J-Link
-load of the application only erases sectors 5 to 7, so they stay.
+application no longer starts from the reset address. `make` signs stage 2
+and every application build with a test boot key from the git-ignored
+`keys/`, like the link's test keys; see
+[Signing](build_system.md#signing). The stages are loaded once, and a
+J-Link load of the application only erases sectors 5 to 7, so they stay.
 
 ## QSPI flash: images A and B
 

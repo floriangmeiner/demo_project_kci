@@ -1,6 +1,8 @@
 # Top-level build for the STM32 Secure Telemetry Link firmware.
 #
-#   make          build stage 1, stage 2 and the application into build/
+#   make          build stage 1, stage 2 and the application into build/,
+#                 and sign stage 2 and the application (needs uv and the
+#                 boot test key from make keys)
 #   make flash    build, then flash the application through the J-Link
 #   make flash-boot
 #                 build, then flash stage 1 and stage 2 through the J-Link;
@@ -8,8 +10,8 @@
 #   make size     show each program's section sizes
 #   make test     run the C unit tests (into build/test/) and the ground
 #                 station's Python tests (needs uv)
-#   make keys     generate the link's test keys into keys/ (needs uv); keeps
-#                 existing keys unless FORCE=1
+#   make keys     generate the link and boot test keys into keys/ (needs
+#                 uv); keeps existing keys unless FORCE=1
 #   make clean    delete build/
 #
 # The CubeMX-generated Makefile in kepler_demo_stm32f746g-disco/ is only read
@@ -50,8 +52,9 @@ test:
 	  { echo "uv not found: install it, see ground_station/README.md"; exit 1; }
 	cd ground_station && uv run pytest -q
 
-# Test identity keys for the link; see tools/keys/make_test_keys.py. Runs in
-# the ground station's environment, which has the cryptography package.
+# Test keys for the link and the boot images; see
+# tools/keys/make_test_keys.py. Runs in the ground station's environment,
+# which has the cryptography package.
 keys:
 	@command -v uv >/dev/null || \
 	  { echo "uv not found: install it, see ground_station/README.md"; exit 1; }

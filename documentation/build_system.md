@@ -54,7 +54,8 @@ Run these from the repo root.
 
 | Task | Command |
 | ---- | ------- |
-| Build stage 1, stage 2 and the application | `make` |
+| Build stage 1, stage 2 and the application, and sign stage 2 and the application | `make`; see [Signing](#signing) |
+| Sign with another version | `make APP_VERSION=n` or `make STAGE2_VERSION=n` |
 | Build and flash the application | `make flash` |
 | Build and flash both bootloader stages | `make flash-boot`: once per board, and after a stage changes; see [Bootloader stages](#bootloader-stages) |
 | Show section sizes | `make size` |
@@ -88,6 +89,7 @@ mk/
                             program's linker script
   layout.mk                 where each program sits in internal flash
   stage.mk                  what stage 1 and stage 2 build alike
+  sign.mk                   signs stage 2 and the application
 stage1/
   Makefile                  stage 1, at the reset address
   src/main.c
@@ -117,7 +119,8 @@ ground_station/             the ground station, in Python; see its README
 tools/debug/                flash script and Ozone project
 tools/keys/                 make_test_keys.py, run by make keys, and
                             gen_key_header.py, run by app/Makefile
-keys/                       link test keys, ignored by git
+tools/boot/                 sign_image.py, run by mk/sign.mk
+keys/                       link and boot test keys, ignored by git
 build/stage1/, build/stage2/
                             output of the stages, ignored by git
 build/app/                  output, ignored by git
@@ -284,17 +287,52 @@ load the stack pointer from the table's first word, and branch to its second.
 Before that, `boot_vectors_ok()` checks the stack pointer is in RAM and the
 reset handler is inside the program, so erased flash is never jumped to.
 For now that's all they check. The signed image check,
-`boot/src/boot_image.c`, is written and tested on the PC, but the stages
-start calling it only once `make` signs the images, or the board would stop
-booting.
+`boot/src/boot_image.c`, is written and tested on the PC, and `make` signs
+the images (see [Signing](#signing)), but the stages don't call the check
+yet.
 
-**Flashing:** `make flash-boot` loads both stages with
-`tools/debug/flash_boot.jlink`, and `make flash` loads only the application.
+**Flashing:** `make flash-boot` loads stage 1 and the signed stage 2 with
+`tools/debug/flash_boot.jlink`, and `make flash` loads only the signed
+application.
 The J-Link erases only the sectors a file covers, so each leaves the others
 in place. The application no longer starts from the reset address, so a
 board needs `make flash-boot` once before the application runs.
 
 Sizes on Dec 11, at `-Og`: stage 1 948 bytes, stage 2 956 bytes.
+
+### Signing
+
+Added Dec 12. Stage 2 and the application are built as usual, then
+[`mk/sign.mk`](../mk/sign.mk) turns each `.bin` into a signed image with
+[`tools/boot/sign_image.py`](../tools/boot/sign_image.py): the 512-byte
+header, the program, and the Ed25519 signature over both. The format is in
+[The signed images](system_memory.md#the-signed-images).
+
+| Output | What it is | Used by |
+| ------ | ---------- | ------- |
+| `build/stage2/kepler_demo_stage2_signed.bin` | The stage 2 image, from `0x08020000` | Later: updates |
+| `build/stage2/kepler_demo_stage2_signed.hex` | The same bytes, with addresses | `make flash-boot` |
+| `build/app/kepler_demo_app_signed.bin` | The application image, from `0x08040000` | Later: TFTP updates |
+| `build/app/kepler_demo_app_signed.hex` | The same bytes, with addresses | `make flash` |
+
+- **Every build is signed with the test boot key,** `keys/boot_test.seed`,
+  which `make keys` writes next to the link's keys. If it's missing, the
+  build stops with "run `make keys`". `make BOOT_KEY=path` signs with
+  another key, which also needs that key's public half built into the
+  stages.
+- **The signer needs uv,** because it uses the `cryptography` package from
+  the ground station's environment, as `make keys` does. Building the
+  programs themselves still needs only the ARM compiler.
+- **The version** is 1 unless given: `make APP_VERSION=n` or `make
+  STAGE2_VERSION=n`. Changing it, or the key's path, signs again without
+  recompiling, through `build/<program>/sign_flags.txt`.
+- **The script refuses what the bootloader would refuse,** so a bad build
+  fails on the PC: a program too big for its region or too small for its two
+  vectors, a stack pointer outside RAM, or a reset handler outside the
+  program, which usually means the wrong load address.
+- **The `.hex` is made from the `.bin`** with `objcopy -I binary`, at the
+  image's start address. Its start-address record points at the header; the
+  J-Link ignores it.
 
 ## Host unit tests
 
@@ -497,10 +535,26 @@ and 2 s timers.
 
 ### Boot tests
 
+`tests/vectors/boot_image.json` holds two signed images, an application and
+a stage 2, made by `tools/boot/sign_image.py` with RFC 8032 TEST 1's key.
+`tests/vectors/gen_boot_image_vectors.py` writes it, run by hand like the
+handshake's generator. Both the C check and the Python signer are tested
+against it, so neither can change the format alone.
+
+`ground_station/tests/test_sign_image.py` (16 tests): the signer reproduces
+both vectors byte for byte; the header's fields sit at the documented
+offsets with the reserved bytes zero; the signature covers the header, so a
+changed version fails it; a program filling the region exactly is signed;
+and each program the bootloader would refuse is refused, as is the stage 2
+load address for an application, a short key and a version over 32 bits.
+From the command line it writes the vector's bytes, and stops without
+writing an image when the key is missing ("run `make keys`") or the program
+is bad.
+
 The unit test Makefile builds the tests for `boot/` with rules of their own,
 because that code isn't in `app/`.
 
-`tests/unit/test_boot_image.c` (25 tests) checks `boot_image_check()` with
+`tests/unit/test_boot_image.c` (28 tests) checks `boot_image_check()` with
 the real Monocypher, on images it signs itself with RFC 8032 TEST 1's key.
 Each image sits in a buffer exactly the region's size, so AddressSanitizer
 fails any read past it. A good image passes, including one filling the
@@ -512,6 +566,9 @@ missing signature, and every third bit of the header, program and signature
 flipped in turn, which takes about 2.5 s; and a signed image with a bad
 stack pointer or reset handler. A raised version, a changed reserved byte
 and a shrunk size each fail the signature, because the header is signed.
+Then the shared vectors: both images pass, Monocypher derives the same
+public key from the vector's seed, and re-signs the application image to
+the signing script's exact signature.
 
 `tests/unit/test_boot_vectors.c` (8 tests) checks `boot_vectors_ok()`: a
 linked program passes; erased or zeroed flash fails; the stack pointer must
@@ -622,8 +679,9 @@ In `build/app/`, which `.gitignore` excludes:
 | File | What it is | Used by |
 | ---- | ---------- | ------- |
 | `kepler_demo_app.elf` | Program with debug symbols | Ozone, `make size`, GDB |
-| `kepler_demo_app.hex` | Intel HEX image, with addresses | `tools/debug/flash_app.jlink` |
-| `kepler_demo_app.bin` | Raw image, no addresses | Later: signing and TFTP updates |
+| `kepler_demo_app.hex` | Intel HEX image, with addresses, unsigned | Nothing since Dec 12; stage 2 will refuse it |
+| `kepler_demo_app.bin` | Raw image, no addresses | The signing script |
+| `kepler_demo_app_signed.bin`, `.hex` | The signed image; see [Signing](#signing) | `tools/debug/flash_app.jlink`, later TFTP updates |
 | `kepler_demo_app.map` | Linker map: where every symbol went | Checking memory placement |
 | `obj/` | Objects and dependency files | `make` itself |
 
@@ -684,6 +742,4 @@ the SEGGER tools, not ST's.
 
 - **A release build:** `FW_DEBUG=0`, `FW_SYSVIEW=0` and higher optimization,
   without the test key or debug paths.
-- **Signing** (Slice 4): `make` adds the image header and signature to stage
-  2 and the application.
 - **A firmware build in CI** (Slice 3).

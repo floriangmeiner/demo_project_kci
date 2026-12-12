@@ -4,7 +4,7 @@ si SWD
 speed 4000
 connect
 r
-loadfile build/app/kepler_demo_app.hex
+loadfile build/app/kepler_demo_app_signed.hex
 r
 g
 exit

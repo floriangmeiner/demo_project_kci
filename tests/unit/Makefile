@@ -59,7 +59,7 @@ $(OUT)/test_boot_image: test_boot_image.c $(ROOT)/boot/src/boot_image.c \
                $(ROOT)/boot/inc/boot_image.h $(ROOT)/boot/src/boot_vectors.c \
                $(ROOT)/boot/inc/boot_vectors.h \
                $(MONO)/monocypher.c $(MONO)/optional/monocypher-ed25519.c \
-               $(UNITY)/unity.c Makefile
+               $(GEN)/boot_image_vectors.h $(UNITY)/unity.c Makefile
 	@mkdir -p $(@D)
 	$(HOST_CC) $(CFLAGS) -I$(ROOT)/boot/inc $(filter %.c,$^) $(LDFLAGS) -o $@
 
@@ -122,6 +122,11 @@ $(GEN)/link_protocol_vectors.h: $(VEC)/link_protocol.json \
 
 $(GEN)/crypto_primitives_vectors.h: $(VEC)/crypto_primitives.json \
                                    $(VEC)/gen_c_crypto_vectors.py
+	@mkdir -p $(@D)
+	python3 $(VEC)/gen_c_crypto_vectors.py $< $@
+
+$(GEN)/boot_image_vectors.h: $(VEC)/boot_image.json \
+                             $(VEC)/gen_c_crypto_vectors.py
 	@mkdir -p $(@D)
 	python3 $(VEC)/gen_c_crypto_vectors.py $< $@
 

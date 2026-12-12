@@ -111,7 +111,9 @@ shows the timing, including restarts, lost packets and attacks.
 - **Key files stay out of git.** `make keys` runs
   `tools/keys/make_test_keys.py`, which writes each key pair into `keys/` as
   raw 32-byte files: `device_test.seed` and `.pub`, and `ground.seed` and
-  `.pub`. `.gitignore` excludes `keys/`, and the private `.seed` files are
+  `.pub`, plus the boot test key, `boot_test.seed` and `.pub`, which signs
+  the boot images; see [Signing](build_system.md#signing). `.gitignore`
+  excludes `keys/`, and the private `.seed` files are
   readable by their owner only. It keeps existing keys unless given
   `FORCE=1`, because a new key means reflashing the firmware and restarting
   the ground station together. CI generates throwaway keys of its own.

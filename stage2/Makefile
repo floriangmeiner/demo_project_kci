@@ -20,3 +20,11 @@ FLASH_LENGTH := $(STAGE2_LENGTH)
 FW_DEFS := -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=$(STAGE2_VTOR_OFFSET)u
 
 include $(ROOT)/mk/stage.mk
+
+# Stage 1 runs only a signed stage 2. STAGE2_VERSION=n on the command line
+# sets the version in its header; 1 by default.
+STAGE2_VERSION ?= 1
+IMAGE_START    := $(STAGE2_IMAGE)
+IMAGE_REGION   := $(STAGE2_REGION)
+IMAGE_VERSION  := $(STAGE2_VERSION)
+include $(ROOT)/mk/sign.mk

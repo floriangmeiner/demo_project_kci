@@ -33,7 +33,7 @@ JLinkExe -CommandFile tools/debug/flash_app.jlink
 | `speed 4000` | Sets the SWD clock to 4 MHz |
 | `connect` | Connects to the CPU |
 | `r` | Resets and halts the CPU |
-| `loadfile build/app/kepler_demo_app.hex` | Erases, programs and verifies the flash |
+| `loadfile build/app/kepler_demo_app_signed.hex` | Erases, programs and verifies the flash: the signed application image, header at `0x08040000` |
 | `r` | Resets and halts again, so the new image starts from reset |
 | `g` | Starts the firmware |
 | `exit` | Closes J-Link Commander |
@@ -52,9 +52,9 @@ A good run ends `loadfile` with `O.K.`, and LD1 then blinks once a second.
 ## `flash_boot.jlink`
 
 The same as `flash_app.jlink`, but with two `loadfile` lines, for
-`build/stage1/kepler_demo_stage1.hex` and
-`build/stage2/kepler_demo_stage2.hex`. Run it with `make flash-boot` from the
-repo root, which builds first.
+`build/stage1/kepler_demo_stage1.hex` and the signed stage 2 image,
+`build/stage2/kepler_demo_stage2_signed.hex`. Run it with `make
+flash-boot` from the repo root, which builds first.
 
 Since Dec 11 the application starts only through stage 1 and stage 2, so a
 board needs this once before `make flash` gives a running application, and

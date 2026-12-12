@@ -750,7 +750,10 @@ need QSPI. See [system_boot.md](documentation/system_boot.md).
 - [ ] Add a version counter so an old signed image cannot be reinstalled. Store
       it in the F7's 1 KB OTP area (per RM0385), or state the limit in the
       threat model.
-- [ ] Write the signing script in Python, for both stage 2 and the application.
+- [x] Write the signing script in Python, for both stage 2 and the application.
+      Done Dec 12: `tools/boot/sign_image.py`, run by `make` with the test
+      boot key from `make keys`, and checked against the C image check with
+      shared vectors; see [Signing](documentation/build_system.md#signing).
 - [ ] Add the boot-state LEDs: both flashing together in the bootloader, both
       alternating on a bootloader error, and green solid while the application
       runs. Add the demo hold: the bootloader stays for `BOOT_HOLD_MS` (a build

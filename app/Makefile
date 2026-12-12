@@ -13,6 +13,7 @@
 #                  0, the default, builds none. See app/inc/atecc_probe.h
 #   CAN_SMOKE=1    run the CAN smoke test in canOpenTask; it never returns.
 #                  0, the default, builds none. See app/inc/can_smoke.h
+#   APP_VERSION=n  the version in the signed image's header; 1 by default
 #   LINK_TEST_KEY=0  build without the STM32's software test identity key,
 #                  so it can't complete a link handshake. 1, the default
 #                  until Slice 8, builds it in from keys/. See
@@ -158,3 +159,13 @@ $(OBJDIR)/app/%: FW_WARN := -Wextra
 .DEFAULT_GOAL := firmware
 .PHONY: firmware
 firmware: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).hex $(OUT)/$(TARGET).bin
+
+# --- Signed image ---------------------------------------------------------------
+
+# Stage 2 runs only a signed image: header at APP_IMAGE, program at
+# APP_ORIGIN. make flash loads kepler_demo_app_signed.hex.
+APP_VERSION   ?= 1
+IMAGE_START   := $(APP_IMAGE)
+IMAGE_REGION  := $(APP_REGION)
+IMAGE_VERSION := $(APP_VERSION)
+include $(ROOT)/mk/sign.mk
