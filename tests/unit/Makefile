@@ -48,6 +48,12 @@ $(OUT)/test_%: test_%.c $(ROOT)/app/src/%.c $(ROOT)/app/inc/%.h \
 	@mkdir -p $(@D)
 	$(HOST_CC) $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -o $@
 
+# The bootloader stages' shared code, from boot/ instead of app/
+$(OUT)/test_boot_%: test_boot_%.c $(ROOT)/boot/src/boot_%.c \
+               $(ROOT)/boot/inc/boot_%.h $(UNITY)/unity.c Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(CFLAGS) -I$(ROOT)/boot/inc $(filter %.c,$^) $(LDFLAGS) -o $@
+
 # Monocypher against the published vectors in crypto_primitives.json
 $(OUT)/test_crypto_primitives: test_crypto_primitives.c $(MONO)/monocypher.c \
                $(MONO)/optional/monocypher-ed25519.c \

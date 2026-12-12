@@ -369,16 +369,20 @@ keep their numbers so links to them still work.
 Our makefiles build everything. CubeMX's generated Makefile in
 `kepler_demo_stm32f746g-disco/` is never run by us: `mk/cube.mk` includes it to
 read its file lists and chip flags, so regenerating can't undo our build
-settings. See [build_system.md](documentation/build_system.md). The bootloader
-makefiles and signing are planned; the rest exists since Nov 27.
+settings. See [build_system.md](documentation/build_system.md). Signing is
+planned; the bootloader stages' makefiles exist since Dec 11, the rest since
+Nov 27.
 
 ```text
-Makefile          # make, make flash, make size, make clean
+Makefile          # make, make flash, make flash-boot, make size, make clean
 mk/cube.mk        # reads the generated Makefile's files and flags
 mk/common.mk      # shared compiler flags and rules
+mk/layout.mk      # where each program sits in internal flash
+mk/stage.mk       # what both bootloader stages build alike
 app/Makefile      # the application
-stage1/Makefile   # planned: the bootloader programs
+stage1/Makefile   # the bootloader stages
 stage2/Makefile
+boot/             # code both stages share
 kepler_demo_stm32f746g-disco/
                   # CubeMX output: HAL, startup code, generated Makefile
 vendors/          # third-party source kept in this repo, including RTT
@@ -726,7 +730,11 @@ need QSPI. See [system_boot.md](documentation/system_boot.md).
       header, the program, and a 64-byte signature; see [Internal
       flash](documentation/system_memory.md#internal-flash).
 - [ ] Add `stage1/Makefile`, `stage2/Makefile` and their linker scripts, so the
-      build produces both stages and the application.
+      build produces both stages and the application. Built Dec 11: the
+      application moved to `0x08040200`, and each stage checks the next
+      program's vector table and jumps to it. Waits for a board test with
+      `make flash-boot` and `make flash`; see [Bootloader
+      stages](documentation/build_system.md#bootloader-stages).
 - [ ] Write the image check shared by both stages: the header checks and the
       Ed25519 signature with Monocypher, with host unit tests.
 - [ ] Write stage 1: check the stage 2 image and jump to it, or stop and show

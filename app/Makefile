@@ -28,8 +28,15 @@ ROOT := ..
 # name with them may be set above this line.
 include $(ROOT)/mk/cube.mk
 
+include $(ROOT)/mk/layout.mk
+
 OUT    := $(ROOT)/build/app
 TARGET := kepler_demo_app
+
+# Linked after its image header, so it starts only through stage 1 and stage
+# 2. SystemInit sets VTOR to the vector table there, before main.
+FLASH_ORIGIN := $(APP_ORIGIN)
+FLASH_LENGTH := $(APP_LENGTH)
 
 # --- SEGGER SystemView and RTT ------------------------------------------------
 
@@ -93,11 +100,15 @@ APP_C := $(wildcard $(ROOT)/app/src/*.c)
 
 SRCS     := $(CUBE_C) $(APP_C) $(MONO_SRC) $(SEGGER_SRC) $(CUBE_ASM)
 INCLUDES := $(CUBE_INC) -I$(ROOT)/app/inc -I$(GEN) $(MONO_INC) $(SEGGER_INC)
-LDSCRIPT_FILE := $(CUBE_LDSCRIPT)
 
 # Defines for every file, CubeMX's included: FreeRTOSConfig.h, main.c and
 # stm32f7xx_it.c only hook SystemView in when FW_SYSVIEW is 1.
 FW_DEFS := -DFW_SYSVIEW=$(FW_SYSVIEW)
+
+# The vector table's offset from the start of flash, for SystemInit in
+# CubeMX's system_stm32f7xx.c
+FW_DEFS += -DUSER_VECT_TAB_ADDRESS \
+           -DVECT_TAB_OFFSET=$(APP_VTOR_OFFSET)u
 
 # MPU violation tests: a debug aid only, never in a release build
 MPU_TEST ?= 0

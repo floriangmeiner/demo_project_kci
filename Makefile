@@ -1,8 +1,11 @@
 # Top-level build for the STM32 Secure Telemetry Link firmware.
 #
-#   make          build the application into build/app/
-#   make flash    build, then flash it through the J-Link
-#   make size     show the application's section sizes
+#   make          build stage 1, stage 2 and the application into build/
+#   make flash    build, then flash the application through the J-Link
+#   make flash-boot
+#                 build, then flash stage 1 and stage 2 through the J-Link;
+#                 needed once per board, and after a stage changes
+#   make size     show each program's section sizes
 #   make test     run the C unit tests (into build/test/) and the ground
 #                 station's Python tests (needs uv)
 #   make keys     generate the link's test keys into keys/ (needs uv); keeps
@@ -12,26 +15,31 @@
 # The CubeMX-generated Makefile in kepler_demo_stm32f746g-disco/ is only read
 # for its file lists, never run. See documentation/build_system.md.
 
-APP_ELF := build/app/kepler_demo_app.elf
+ELFS := build/stage1/kepler_demo_stage1.elf \
+        build/stage2/kepler_demo_stage2.elf \
+        build/app/kepler_demo_app.elf
 
 # Build in parallel by default, unless -j was given on the command line.
 ifeq ($(filter -j%,$(MAKEFLAGS)),)
   JOBS := -j$(shell nproc)
 endif
 
-.PHONY: all app flash size test keys clean
+.PHONY: all stage1 stage2 app flash flash-boot size test keys clean
 
-all: app
+all: stage1 stage2 app
 
-app:
-	$(MAKE) -C app $(JOBS)
+stage1 stage2 app:
+	$(MAKE) -C $@ $(JOBS)
 
 # Runs from the repo root, where the script's relative .hex path resolves.
 flash: app
 	JLinkExe -CommandFile tools/debug/flash_app.jlink
 
-size: app
-	arm-none-eabi-size $(APP_ELF)
+flash-boot: stage1 stage2
+	JLinkExe -CommandFile tools/debug/flash_boot.jlink
+
+size: all
+	arm-none-eabi-size $(ELFS)
 
 # Host unit tests: C with the PC's gcc (see tests/unit/Makefile), then the
 # ground station's Python tests, in the environment uv keeps in

@@ -1,0 +1,11 @@
+ExitOnError 1
+device STM32F746NG
+si SWD
+speed 4000
+connect
+r
+loadfile build/stage1/kepler_demo_stage1.hex
+loadfile build/stage2/kepler_demo_stage2.hex
+r
+g
+exit

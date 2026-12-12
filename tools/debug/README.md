@@ -1,13 +1,14 @@
 # Debug Tools
 
-Files for flashing and debugging the firmware through the board's J-Link. Both
-read the build output in `build/app/`, so build first with `make` from the repo
+Files for flashing and debugging the firmware through the board's J-Link. They
+read the build output in `build/`, so build first with `make` from the repo
 root. [build_system.md](../../documentation/build_system.md) covers the whole
 build.
 
 | File | Tool | What it's for |
 | ---- | ---- | ------------- |
 | [`flash_app.jlink`](flash_app.jlink) | J-Link Commander (`JLinkExe`) | Programs the application into the chip's flash and starts it |
+| [`flash_boot.jlink`](flash_boot.jlink) | J-Link Commander (`JLinkExe`) | Programs bootloader stages 1 and 2, then starts from reset |
 | [`kepler_demo_ozone_setup.jdebug`](kepler_demo_ozone_setup.jdebug) | Ozone | The debugger project: chip, connection, program file and FreeRTOS awareness |
 
 SEGGER SystemView, for tracing and logging, needs no project file: its
@@ -47,6 +48,19 @@ A good run ends `loadfile` with `O.K.`, and LD1 then blinks once a second.
   firmware as if nothing went wrong. That happened on Nov 26.
 - **J-Link Commander scripts can't hold comments,** which is why the
   explanation is here instead of in the file.
+
+## `flash_boot.jlink`
+
+The same as `flash_app.jlink`, but with two `loadfile` lines, for
+`build/stage1/kepler_demo_stage1.hex` and
+`build/stage2/kepler_demo_stage2.hex`. Run it with `make flash-boot` from the
+repo root, which builds first.
+
+Since Dec 11 the application starts only through stage 1 and stage 2, so a
+board needs this once before `make flash` gives a running application, and
+again whenever a stage changes. `loadfile` erases only the sectors a file
+covers, so the two scripts never erase each other's programs. See
+[Bootloader stages](../../documentation/build_system.md#bootloader-stages).
 
 ## `kepler_demo_ozone_setup.jdebug`
 

@@ -6,7 +6,9 @@
 #   TARGET     output file name, without extension
 #   SRCS       every .c, .s and .S file to build, as paths under $(ROOT)
 #   INCLUDES   -I flags
-#   LDSCRIPT_FILE  linker script
+#   FLASH_ORIGIN, FLASH_LENGTH
+#              where the program goes in internal flash, from mk/layout.mk;
+#              the linker script is CubeMX's with its FLASH line changed
 #   FW_DEFS    optional -D flags for every file
 # and includes mk/cube.mk first, for the CUBE_* variables.
 #
@@ -47,6 +49,17 @@ FW_ASFLAGS = $(FW_COMMON) $(INCLUDES) -MMD -MP
 # our own code only.
 FW_WARN ?=
 
+# Each program's linker script is CubeMX's, with the FLASH region moved to
+# FLASH_ORIGIN and cut to FLASH_LENGTH. So stack, heap and section changes
+# made in CubeMX reach every program, and the generated file is never edited.
+# The build stops if CubeMX ever changes the FLASH line, rather than linking
+# a program at the wrong address.
+ifeq ($(strip $(FLASH_ORIGIN)),)
+  $(error mk/common.mk: FLASH_ORIGIN not set; see mk/layout.mk)
+endif
+LDSCRIPT_FILE := $(OUT)/$(TARGET).ld
+CUBE_FLASH_LINE := ORIGIN = 0x8000000, LENGTH = 1024K
+
 FW_LDFLAGS = $(CUBE_MCU) -specs=nano.specs -T$(LDSCRIPT_FILE) $(CUBE_LIBS) \
              -Wl,-Map=$(OUT)/$(TARGET).map,--cref -Wl,--gc-sections \
              -Wl,--print-memory-usage
@@ -80,6 +93,12 @@ $(OBJDIR)/%.s.o: $(ROOT)/%.s $(FW_MAKEFILES) $(FW_FLAGS_FILE)
 $(OBJDIR)/%.S.o: $(ROOT)/%.S $(FW_MAKEFILES) $(FW_FLAGS_FILE)
 	@mkdir -p $(@D)
 	$(AS) -c $(FW_ASFLAGS) $< -o $@
+
+$(LDSCRIPT_FILE): $(CUBE_LDSCRIPT) $(FW_MAKEFILES)
+	@mkdir -p $(@D)
+	@grep -q '^FLASH (rx) *: *$(CUBE_FLASH_LINE)' $< || \
+	  { echo "mk/common.mk: FLASH line '$(CUBE_FLASH_LINE)' not found in $<"; exit 1; }
+	sed 's/$(CUBE_FLASH_LINE)/ORIGIN = $(FLASH_ORIGIN), LENGTH = $(FLASH_LENGTH)/' $< > $@
 
 $(OUT)/$(TARGET).elf: $(OBJS) $(LDSCRIPT_FILE)
 	$(CC) $(OBJS) $(FW_LDFLAGS) -o $@

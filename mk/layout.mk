@@ -1,0 +1,38 @@
+# mk/layout.mk: where each program sits in internal flash.
+#
+# The one place these addresses are set. The makefiles turn them into each
+# program's linker script (see mk/common.mk) and into -D flags for the C
+# code. See documentation/system_memory.md#internal-flash.
+#
+# Stage 2 and the application are signed images: a 512-byte header, the
+# program as linked, then a 64-byte signature. So each program starts 512
+# bytes into its sectors, and its length leaves room for the header and the
+# signature. Stage 1 is plain code at the reset address.
+
+IMAGE_HEADER_SIZE := 512
+IMAGE_SIG_SIZE    := 64
+
+# Sectors 0 and 1, 64 KB
+STAGE1_ORIGIN := 0x08000000
+STAGE1_LENGTH := 65536
+
+# Sector 4, 128 KB: 131072 - 512 - 64
+STAGE2_IMAGE  := 0x08020000
+STAGE2_ORIGIN := 0x08020200
+STAGE2_LENGTH := 130496
+
+# Sectors 5 to 7, 768 KB: 786432 - 512 - 64
+APP_IMAGE  := 0x08040000
+APP_ORIGIN := 0x08040200
+APP_LENGTH := 785856
+
+# Offsets from the start of flash, 0x08000000, for SystemInit's
+# VECT_TAB_OFFSET
+STAGE2_VTOR_OFFSET := 0x00020200
+APP_VTOR_OFFSET    := 0x00040200
+
+# For the C code in the stages, which checks and jumps to these
+LAYOUT_DEFS := -DSTAGE2_ORIGIN=$(STAGE2_ORIGIN)u \
+               -DSTAGE2_LENGTH=$(STAGE2_LENGTH)u \
+               -DAPP_ORIGIN=$(APP_ORIGIN)u \
+               -DAPP_LENGTH=$(APP_LENGTH)u

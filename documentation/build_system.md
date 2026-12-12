@@ -54,8 +54,9 @@ Run these from the repo root.
 
 | Task | Command |
 | ---- | ------- |
-| Build | `make` |
-| Build and flash | `make flash` |
+| Build stage 1, stage 2 and the application | `make` |
+| Build and flash the application | `make flash` |
+| Build and flash both bootloader stages | `make flash-boot`: once per board, and after a stage changes; see [Bootloader stages](#bootloader-stages) |
 | Show section sizes | `make size` |
 | Run the host unit tests | `make test`; see [Host unit tests](#host-unit-tests) |
 | Generate the link's test keys | `make keys`; see [Keys](link_security.md#keys) |
@@ -83,7 +84,17 @@ Map](build_dependency_map.md).
 Makefile                    what you run: make, make flash, make test, ...
 mk/
   cube.mk                   reads CubeMX's Makefile for its files and flags
-  common.mk                 toolchain, flags and build rules
+  common.mk                 toolchain, flags and build rules, and each
+                            program's linker script
+  layout.mk                 where each program sits in internal flash
+  stage.mk                  what stage 1 and stage 2 build alike
+stage1/
+  Makefile                  stage 1, at the reset address
+  src/main.c
+stage2/
+  Makefile                  stage 2, the main bootloader
+  src/main.c
+boot/                       code both stages share, such as boot_jump.c
 app/
   Makefile                  the application: CubeMX, SEGGER and our code
   src/                      our code, such as link.c and link_packet.c
@@ -107,6 +118,8 @@ tools/debug/                flash script and Ozone project
 tools/keys/                 make_test_keys.py, run by make keys, and
                             gen_key_header.py, run by app/Makefile
 keys/                       link test keys, ignored by git
+build/stage1/, build/stage2/
+                            output of the stages, ignored by git
 build/app/                  output, ignored by git
   gen/fw_version.h          generated: the git describe version
   gen/link_keys.h           generated: the keys from keys/, owner-only
@@ -232,6 +245,54 @@ The images only matched after adding `-fmacro-prefix-map`. Before that, our
 build's lwIP assert messages, which contain the source file's path from
 `__FILE__`, started with `../kepler_demo_stm32f746g-disco/`. That added 512
 bytes of read-only data, though the code itself was already identical.
+
+## Bootloader stages
+
+Added Dec 11 for Slice 4. Stage 1, stage 2 and the application are three
+programs, each with its own makefile, linker script and output folder in
+`build/`. See [system_boot.md](system_boot.md) for what each does.
+
+**One CubeMX project serves all three.** The stages build CubeMX's startup
+file, `SystemInit` and newlib stubs, with its include folders and flags, but
+no HAL or init code: they run on the 16 MHz internal oscillator that reset
+leaves on. Their own code is in `stage1/src/`, `stage2/src/` and the shared
+`boot/`. When stage 2 needs QSPI in Slice 6, it can build that HAL driver
+from the same `Drivers/` folder.
+
+**Addresses are set once,** in [`mk/layout.mk`](../mk/layout.mk):
+
+| Program | `FLASH` starts | Length | Why |
+| ------- | -------------- | ------ | --- |
+| Stage 1 | `0x08000000` | 65,536 B | Sectors 0 and 1, the reset address |
+| Stage 2 | `0x08020200` | 130,496 B | Sector 4, after the 512-byte image header, leaving 64 bytes for the signature |
+| Application | `0x08040200` | 785,856 B | Sectors 5 to 7, the same way |
+
+**Each linker script is CubeMX's, with one line changed.** `mk/common.mk`
+copies `STM32F746xx_FLASH.ld` to `build/<program>/<program>.ld`, with the
+`FLASH` region's origin and length from `mk/layout.mk`. So the generated file
+is never edited, and stack or heap changes made in CubeMX still reach every
+program. If CubeMX ever writes that line differently, the build stops instead
+of linking a program at the wrong address.
+
+**`VTOR` is set before `main`.** CubeMX's `SystemInit` sets it when
+`USER_VECT_TAB_ADDRESS` is defined, and takes `VECT_TAB_OFFSET` from the
+command line if given, so stage 2's and the application's makefiles pass
+both. No generated file changes.
+
+**Both stages jump the same way,** with `boot/src/boot_jump.c`: set `VTOR`,
+load the stack pointer from the table's first word, and branch to its second.
+Before that, `boot_vectors_ok()` checks the stack pointer is in RAM and the
+reset handler is inside the program, so erased flash is never jumped to.
+For now that's all they check: the header and signature checks come next in
+Slice 4.
+
+**Flashing:** `make flash-boot` loads both stages with
+`tools/debug/flash_boot.jlink`, and `make flash` loads only the application.
+The J-Link erases only the sectors a file covers, so each leaves the others
+in place. The application no longer starts from the reset address, so a
+board needs `make flash-boot` once before the application runs.
+
+Sizes on Dec 11, at `-Og`: stage 1 948 bytes, stage 2 956 bytes.
 
 ## Host unit tests
 
@@ -432,6 +493,15 @@ On Dec 9 every test passed, the C code matching the Python vectors at the
 first run. The daemon tests take about 20 s, mostly waiting out the 1.5 s
 and 2 s timers.
 
+### Boot tests
+
+`tests/unit/test_boot_vectors.c` (8 tests) checks `boot_vectors_ok()` from
+`boot/`, which the unit test Makefile builds with a rule of its own: a
+linked program passes; erased or zeroed flash fails; the stack pointer must
+be word-aligned and in RAM; and the reset handler must have the Thumb bit
+and lie inside the program, past the first two words, without wrapping at
+the top of the address space.
+
 ## Compiler and linker settings
 
 Set in [`mk/common.mk`](../mk/common.mk) and [`app/Makefile`](../app/Makefile).
@@ -453,7 +523,8 @@ They match the generated Makefile's, with the additions marked **Added**.
 | `__FILE__` paths | `-fmacro-prefix-map` | **Added.** CubeMX files show as `LWIP/Target/...`, ours as `app/src/...` |
 | Dead code removal | `-fdata-sections -ffunction-sections`, `--gc-sections` | Unused functions and data are dropped at link time |
 | C library | newlib-nano (`-specs=nano.specs`), `-lc -lm -lnosys` | From CubeMX |
-| Linker script | `kepler_demo_stm32f746g-disco/STM32F746xx_FLASH.ld` | From CubeMX |
+| Linker script | `build/<program>/<program>.ld` | **Changed:** CubeMX's `STM32F746xx_FLASH.ld` with the FLASH region moved; see [Bootloader stages](#bootloader-stages) |
+| Vector table | `-DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=...` | **Added** for stage 2 and the application, so CubeMX's `SystemInit` sets `VTOR` to their own table |
 | Memory report | `-Wl,--print-memory-usage` | Printed on every link |
 | Compiler path | `arm-none-eabi-gcc` from `PATH`, or `make GCC_PATH=...` | As in the generated Makefile |
 
@@ -520,11 +591,11 @@ an estimate, and `linkTask` had 7.2 KB free
 before the crypto (Dec 3). The startup crypto check in `linkTask` runs these
 paths once, so the stack log line shows the real figure.
 
-The linker script gives the firmware two regions:
+The linker script gives the application two regions:
 
 | Region | Start | Size | Holds |
 | ------ | ----- | ---- | ----- |
-| `FLASH` | `0x08000000` | 1 MB | Code and constants |
+| `FLASH` | `0x08040200` | 785,856 B | Code and constants, after the image header |
 | `RAM` | `0x20000000` | 320 KB | Data, the FreeRTOS heap and the main stack |
 
 ### Build outputs
@@ -596,7 +667,6 @@ the SEGGER tools, not ST's.
 
 - **A release build:** `FW_DEBUG=0`, `FW_SYSVIEW=0` and higher optimization,
   without the test key or debug paths.
-- **The two bootloader stages as separate programs** (Slice 4):
-  `stage1/Makefile` and `stage2/Makefile` next to `app/`, each with its own
-  linker script and a smaller set of CubeMX files, sharing `mk/common.mk`.
+- **Signing** (Slice 4): `make` adds the image header and signature to stage
+  2 and the application.
 - **A firmware build in CI** (Slice 3).
