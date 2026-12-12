@@ -264,7 +264,7 @@ The CANopen module and the outputs' behavior on link loss are still open; see
 | -     | 1     | Nov 26           | Bring-up and CAN smoke test             | 2            | Done        |
 | -     | 2     | Nov 30           | Unencrypted end-to-end                  | 3            | In progress |
 | -     | 3     | Dec 7            | Secure link and link attacks            | 3 to 4       | In progress |
-| 1     | 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 3            | Not started |
+| 1     | 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 4            | Not started |
 | 2     | 6     | Jan 4            | QSPI A/B slots and recovery             | 3            | Not started |
 | 3     | 7     | Jan 11           | Firmware updates over TFTP              | 1.5          | Not started |
 | 4     | 8     | Jan 11           | ATECC608 device identity                | 2            | Not started |
@@ -707,34 +707,48 @@ Wireshark shows only ciphertext. Record clips.
 
 ## Slice 4 (week of Dec 14): Signed Boot
 
-**Estimate:** 3 working days. **Status:** Not started
+**Estimate:** 4 working days. **Status:** Not started
 
-**Done when:** tampered and old images are refused, and the LEDs show the boot
-state. Record clips. **This completes the core milestone (Dec 18).**
+**Done when:** tampered and old application images and a tampered stage 2 are
+refused, and the LEDs show the boot state. Record clips. **This completes the
+core milestone (Dec 18).**
 
-One bootloader checks the application in internal flash. Images are loaded with
-the J-Link, so this slice doesn't need QSPI.
+Two bootloader stages, added to this slice on Dec 11. Stage 1 is changed only
+with the J-Link and checks stage 2's signature. Stage 2 checks the application
+in internal flash. All three are loaded with the J-Link, so this slice doesn't
+need QSPI. See [system_boot.md](documentation/system_boot.md).
 
-- [ ] Design the internal flash layout: the bootloader and the application (1
-      MB, single bank, uneven sectors).
-- [ ] Add the bootloader's Makefile and linker script, so the build produces it
-      and the application.
-- [ ] Write the bootloader: verify an Ed25519 signature on the application image
-      with Monocypher before jumping to it. Give it its own MPU setup, and turn
-      the MPU off before jumping. The application sets `VTOR` to its own vector
-      table at `0x08040000`.
+- [ ] Design the internal flash layout: both stages and the application (1 MB,
+      single bank, uneven sectors). Proposed Dec 11: stage 1 in sectors 0 and
+      1, the signed stage 2 image in sector 4 with stage 2 linked at
+      `0x08020200`, and the signed application image in sectors 5 to 7 with
+      the application linked at `0x08040200`. Each image is a 512-byte
+      header, the program, and a 64-byte signature; see [Internal
+      flash](documentation/system_memory.md#internal-flash).
+- [ ] Add `stage1/Makefile`, `stage2/Makefile` and their linker scripts, so the
+      build produces both stages and the application.
+- [ ] Write the image check shared by both stages: the header checks and the
+      Ed25519 signature with Monocypher, with host unit tests.
+- [ ] Write stage 1: check the stage 2 image and jump to it, or stop and show
+      the error LEDs. Keep it small, with no MPU setup beyond what the jump
+      needs.
+- [ ] Write stage 2: check the application image before jumping to it. Give it
+      its own MPU setup, and turn the MPU off before jumping. Stage 1 sets
+      `VTOR` to stage 2's vector table at `0x08020200`, and the application
+      sets it to its own at `0x08040200`.
 - [ ] Add a version counter so an old signed image cannot be reinstalled. Store
       it in the F7's 1 KB OTP area (per RM0385), or state the limit in the
       threat model.
-- [ ] Write the signing script in Python.
+- [ ] Write the signing script in Python, for both stage 2 and the application.
 - [ ] Add the boot-state LEDs: both flashing together in the bootloader, both
       alternating on a bootloader error, and green solid while the application
       runs. Add the demo hold: the bootloader stays for `BOOT_HOLD_MS` (a build
       flag, default 0) or while the blue button is held at reset. See [Boot
       state LEDs](documentation/system_boot.md#boot-state-leds).
 - [ ] Build the boot attack demos as tests (0.5 day): flipped byte, wrong
-      signing key and old signed image. See [Security demos](#security-demos).
-- [ ] Protect the bootloader with flash write-protection, the MPU and readout
+      signing key and old signed image, plus a flipped byte in stage 2. See
+      [Security demos](#security-demos).
+- [ ] Protect stage 1 with flash write-protection, the MPU and readout
       protection level 1, and test what each one stops, as a separate manual
       step. **Never use readout protection level 2: it is irreversible.**
 - [ ] Move `fault_record` to RAM that survives reset, and log the reset reason.
@@ -779,9 +793,9 @@ good one. Record a clip.
       read-only). Confirm the chip with READ ID. Memory-mapped reads use MPU
       region 2; see [MPU](documentation/core_cortexM7.md#mpu).
 - [ ] Lay out slot A, slot B and the update metadata in the 16 MB QSPI flash.
-- [ ] Extend the bootloader: pick the slot to boot, verify the image there, copy
-      it into internal flash, and verify the copy. The bootloader's MPU setup
-      makes internal flash writable for the copy.
+- [ ] Extend stage 2: pick the slot to boot, verify the image there, copy it
+      into internal flash, and verify the copy. Stage 2's MPU setup makes
+      internal flash writable for the copy.
 - [ ] Add the confirm step: a new application must confirm itself as good, or
       the bootloader restores the last good image from the other slot at the
       next reset.
@@ -851,8 +865,9 @@ Fri Jan 22, 2027.**
       threat model up to date (see [TODO.md](TODO.md#threat-model)). It must
       state this board's limits: any running code can ask the ATECC608 to sign,
       session keys sit in RAM without isolation, RDP level 1 can be defeated in
-      a lab, the I2C wires can be sniffed or spoofed unless protected, and one
-      bootloader can't itself be safely updated.
+      a lab, the I2C wires can be sniffed or spoofed unless protected, stage 1
+      can be changed only with the J-Link, and stage 2 only with the J-Link
+      for now.
 - [ ] Assemble a 3 minute demo video from the slice clips: an input change at
       the ground station, an output set by command, a firmware update sent from
       the ground station over TFTP, a failed update falling back to the last
@@ -874,8 +889,8 @@ Fri Jan 22, 2027.**
 These are cut from the current schedule. Add them back only if every slice is
 done early:
 
-- Two bootloader stages: an immutable stage 1 that verifies stage 2. One
-  bootloader can't itself be safely updated.
+- Installing a new stage 2 without the J-Link, for example over TFTP. Stage 1
+  already checks it, so only the install path is missing.
 - The kernel driver and device tree overlay for the IMU on the Pi.
 - SystemView tracing, except when needed for debugging.
 - Static analysis in CI (cppcheck or clang-tidy).
@@ -972,6 +987,11 @@ When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
 
+- **Dec 11, 2026:** Brought the two bootloader stages into Slice 4, which
+  grows to 4 working days. Stage 1 is changed only with the J-Link and checks
+  stage 2, a signed image in sector 4 in the same format as the application.
+  Installing a new stage 2 without the J-Link stays unscheduled. See [Internal
+  flash](documentation/system_memory.md#internal-flash).
 - **Dec 11, 2026:** New order: signed boot (Slice 4), QSPI A/B slots (6),
   TFTP updates (7), ATECC608 device identity (8), then the demo video (9),
   then CANopen monitoring (5). See [Status at a glance](#status-at-a-glance).

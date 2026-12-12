@@ -12,19 +12,24 @@ The firmware is three separate programs, each with its own linker script.
 
 | Program     | What it does                                                         | Runs from                     |
 | ----------- | -------------------------------------------------------------------- | ----------------------------- |
-| Stage 1     | First code after reset. Checks stage 2, and never changes            | Internal flash, `0x08000000`  |
-| Stage 2     | The main bootloader. Picks a slot, checks the image, copies it to internal flash | Internal flash, `0x08020000` |
-| Application | FreeRTOS, CAN and the encrypted link                                 | Internal flash, `0x08040000`  |
+| Stage 1     | First code after reset. Checks stage 2's signature, then starts it. Changed only with the J-Link | Internal flash, `0x08000000`  |
+| Stage 2     | The main bootloader. Checks the application and starts it; from Slice 6 it also picks a slot and copies the image to internal flash | Internal flash: image at `0x08020000`, code from `0x08020200` |
+| Application | FreeRTOS, CAN and the encrypted link                                 | Internal flash: image at `0x08040000`, code from `0x08040200` |
 
-Two bootloader stages mean stage 2 could be fixed later while stage 1 stays
-permanently trusted.
+Two bootloader stages mean stage 2, the larger and more complicated one, can be
+fixed and replaced later, while stage 1 stays the fixed root of trust. Stage 1
+is kept small so it's unlikely to need a fix, and only the J-Link can change
+it: it's write-protected, and nothing on the board writes its sectors.
 
-> **Schedule, Nov 26:** Slice 4 builds one bootloader that checks the
-> application in internal flash, with images loaded by the J-Link. Slice 6 adds
-> slots A and B in QSPI with recovery, and Slice 7 adds TFTP updates. The
-> two-stage split isn't scheduled, so in this document "stage 2" means that one
-> bootloader, and it can't itself be safely updated. See
-> [PLAN.md](../PLAN.md#slice-4-week-of-dec-14-signed-boot).
+Stage 2 is a signed image in the same format as the application, so a stage 2
+that has been changed, or signed with the wrong key, never runs. See [The
+signed images](system_memory.md#the-signed-images).
+
+> **Schedule, Dec 11:** Slice 4 builds both stages, with stage 2 checking the
+> application in internal flash, and loads all three programs with the J-Link.
+> Slice 6 adds slots A and B in QSPI with recovery, and Slice 7 adds TFTP
+> updates of the application. Installing a new stage 2 without the J-Link isn't
+> scheduled. See [PLAN.md](../PLAN.md#slice-4-week-of-dec-14-signed-boot).
 
 ## Slots A and B
 
@@ -51,9 +56,9 @@ slot.
 ```text
 Reset
   |
-Stage 1 (never changes)
-  |  Check stage 2's signature
-  |  Bad: stop and report the reason
+Stage 1 (changed only with the J-Link)
+  |  Check stage 2's header and signature
+  |  Bad: stop, flash the error LEDs and report the reason
   |
 Stage 2
   |  Install a pending update, if there is one (see below)
@@ -108,8 +113,8 @@ link's inputs and outputs are on the CAN module.
 
 | State | Red | Green | Driven by |
 | ----- | --- | ----- | --------- |
-| In the bootloader | Flashing | Flashing, together with red | Bootloader |
-| Bootloader error: no valid image, or a check failed | Flashing | Flashing, opposite to red | Bootloader |
+| In the bootloader | Flashing | Flashing, together with red | Stage 2 |
+| Bootloader error: no valid image, or a check failed | Flashing | Flashing, opposite to red | Stage 1 or stage 2 |
 | Application from slot A running | Off | On | Application |
 | Application from slot B running | On | Off | Application |
 

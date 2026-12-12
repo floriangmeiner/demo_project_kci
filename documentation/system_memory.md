@@ -4,7 +4,9 @@ Where code, images and cryptographic material live in this system.
 
 This is the proposed layout, and nothing is built yet. Addresses and sizes may
 change. The sector map and RAM addresses match the reference manual (RM0385 Rev
-9), which puts the 1 KB OTP area at `0x1FF0F000`.
+9), which puts the 1 KB OTP area at `0x1FF0F000`. The internal flash layout
+and the signed image format were proposed for Slice 4 on Dec 11, with both
+bootloader stages.
 
 ## Overview
 
@@ -26,12 +28,94 @@ sector boundaries.
 | Sector | Address      | Size   | Contents                                               |
 | ------ | ------------ | ------ | ------------------------------------------------------ |
 | 0-1    | `0x08000000` | 64 KB  | Stage 1 and the boot public key (write-protected)      |
-| 2      | `0x08010000` | 32 KB  | Provisioning data, including the ground station public key |
+| 2      | `0x08010000` | 32 KB  | Reserved for provisioning data; not built              |
 | 3      | `0x08018000` | 32 KB  | Reserved                                               |
-| 4      | `0x08020000` | 128 KB | Stage 2                                                |
-| 5-7    | `0x08040000` | 768 KB | Running application                                    |
+| 4      | `0x08020000` | 128 KB | The signed stage 2 image                               |
+| 5-7    | `0x08040000` | 768 KB | The signed application image                           |
 
-The application is limited to 768 KB, the size of the space it runs from.
+- **Stage 1** is the code at the reset address, so it goes in sector 0. Two
+  sectors leave room: it needs Monocypher's signature check and SHA-512, a
+  few GPIO pins and its own startup, and Monocypher as a whole is about 47 KB
+  in the application build. It's changed only with the J-Link.
+- **Sector 2** was planned for provisioning data such as the ground station
+  public key. That key is built into the application for now, which the
+  boot signature covers, so nothing needs this sector yet.
+- **Stage 2** has sector 4 to itself, so replacing it erases only that
+  sector. It needs the same signature check, and from Slice 6 the QSPI
+  driver and the copy into internal flash, so 128 KB leaves room.
+- **The application** has sectors 5 to 7, the largest, so erasing it never
+  touches either stage. Its image is limited to the 768 KB it runs from.
+- **Write protection** later covers sectors 0 and 1, so code can't rewrite
+  stage 1 or its key. Stage 2 isn't write-protected, so it can be replaced;
+  stage 1's signature check is what protects it.
+
+### The signed images
+
+Stage 2 and the application use the same image format, signed with the same
+boot key. Stage 1 checks the stage 2 image, and stage 2 checks the
+application image, with the same code. An image is a 512-byte header, then
+the program as linked, then a 64-byte Ed25519 signature over everything
+before it. For the application:
+
+```text
+0x08040000  +---------------------------+
+            | Header, 512 bytes         |  ---+
+0x08040200  +---------------------------+     |
+            | Application: vector table |     | signed
+            | first, then code and data |     |
+            +---------------------------+  ---+
+            | Signature, 64 bytes       |
+            +---------------------------+
+```
+
+The stage 2 image has the same shape at `0x08020000`, with stage 2 linked at
+`0x08020200`.
+
+- **The signature covers one continuous block,** the header and the
+  program, so it's checked with a single call to Monocypher's
+  `crypto_ed25519_check()`, and the signing script uses `cryptography`'s
+  standard Ed25519. The header's fields are signed too, so its version can't
+  be changed.
+- **The program is linked 512 bytes after the image start.** Its vector
+  table comes first, and `VTOR` needs it aligned to the table's size rounded
+  up to a power of two: 114 entries of 4 bytes, so 512. That's why the header
+  is 512 bytes, most of it reserved.
+- **The signature goes after the program,** where the header's Image size
+  says. The largest application is 786,432 - 512 - 64 = 785,856 bytes, and
+  the largest stage 2 is 131,072 - 512 - 64 = 130,496 bytes.
+
+All fields are little-endian, like the CPU:
+
+| Offset | Size | Field | Value |
+| ------ | ---- | ----- | ----- |
+| 0 | 4 | Magic | `KPLR`, bytes `4b 50 4c 52` |
+| 4 | 2 | Header version | `1` |
+| 6 | 2 | Header size | `512` |
+| 8 | 4 | Image size | Bytes of program after the header, not counting the signature |
+| 12 | 4 | Version | The image's version |
+| 16 | 4 | Load address | Where the program is linked: `0x08020200` for stage 2, `0x08040200` for the application |
+| 20 | 492 | Reserved | All zeros |
+
+The header is read before the signature has been checked, so every field is
+untrusted until then. Stage 1 checking stage 2, and stage 2 checking the
+application, both check in this order:
+
+1. Magic, header version and header size.
+2. Image size: the program and the signature must fit in the image's
+   sectors, sector 4 or sectors 5 to 7.
+3. Load address: the only one allowed for that image.
+4. The signature, over the 512 + Image size bytes.
+5. For the application only, the version, against the version counter, once
+   that exists. Stage 1 doesn't check stage 2's version, because only the
+   J-Link installs stage 2 for now.
+6. That the vector table's stack pointer is in RAM and its reset handler is
+   inside the program, before jumping.
+
+**Development builds** need both stages on the board, because the
+application no longer starts from the reset address. `make` will sign stage
+2 and every application build with a test boot key from the git-ignored
+`keys/`, like the link's test keys. The stages are loaded once, and a J-Link
+load of the application only erases sectors 5 to 7, so they stay.
 
 ## QSPI flash: images A and B
 

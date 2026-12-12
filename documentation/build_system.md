@@ -596,7 +596,7 @@ the SEGGER tools, not ST's.
 
 - **A release build:** `FW_DEBUG=0`, `FW_SYSVIEW=0` and higher optimization,
   without the test key or debug paths.
-- **The bootloader as a second program** (Slice 4): its own makefile next to
-  `app/`, with its own linker script and a smaller set of CubeMX files,
-  sharing `mk/common.mk`.
+- **The two bootloader stages as separate programs** (Slice 4):
+  `stage1/Makefile` and `stage2/Makefile` next to `app/`, each with its own
+  linker script and a smaller set of CubeMX files, sharing `mk/common.mk`.
 - **A firmware build in CI** (Slice 3).

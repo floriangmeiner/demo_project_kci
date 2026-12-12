@@ -326,7 +326,8 @@ out, turn off its Enable setting in CubeMX.
 
 | Item | When |
 | ---- | ---- |
-| MPU setup in the bootloader. It needs internal flash writable to install images, and reads the QSPI slots from Slice 6 | Slice 4 |
-| The bootloader turns the MPU off before jumping, and the application's `MPU_Config` sets it up again | Slice 4 |
-| Once the application moves to `0x08040000`, it must set `VTOR` itself | Slice 4 |
+| MPU setup in stage 2. It needs internal flash writable to install images, and reads the QSPI slots from Slice 6 | Slice 4 |
+| Stage 2 turns the MPU off before jumping, and the application's `MPU_Config` sets it up again | Slice 4 |
+| Stage 2 sets `VTOR` to its own vector table at `0x08020200`, after its image header | Slice 4 |
+| Once the application moves to `0x08040200`, after its image header at `0x08040000`, it must set `VTOR` itself | Slice 4 |
 | Make the flash controller registers read-only after `SystemClock_Config`, so code can't change option bytes such as RDP or WRP. Can't be in CubeMX's `MPU_Config`, which runs before the clock setup writes the flash wait states | Optional |

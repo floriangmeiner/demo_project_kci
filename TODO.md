@@ -176,9 +176,9 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
      `app/src/app.c` as `app_run()`. Do this with the RTT work, which adds the
      same file.
 
-  Slice 4 then adds an application linker script at `0x08040000`, an image
-  header with the version, and `make sign`. Slice 6 adds loading a QSPI slot
-  with the J-Link.
+  Slice 4 then adds an application linker script at `0x08040200`, after a
+  512-byte image header with the version at `0x08040000`, and `make sign`. Slice
+  6 adds loading a QSPI slot with the J-Link.
   - **Fixed Dec 2 without variants:** `make` now rebuilds everything when the
     flags change, such as `FW_OPT=-O2` or `CAN_SMOKE=1` on the command line.
     It still builds one variant at a time into `build/app/`.
