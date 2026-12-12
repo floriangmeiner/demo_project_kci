@@ -735,8 +735,11 @@ need QSPI. See [system_boot.md](documentation/system_boot.md).
       program's vector table and jumps to it. On the board, after `make
       flash-boot` and `make flash`, LD1 blinks and the link comes up; see
       [Bootloader stages](documentation/build_system.md#bootloader-stages).
-- [ ] Write the image check shared by both stages: the header checks and the
-      Ed25519 signature with Monocypher, with host unit tests.
+- [x] Write the image check shared by both stages: the header checks and the
+      Ed25519 signature with Monocypher, with host unit tests. Done Dec 11:
+      `boot/src/boot_image.c`, with 25 tests in `test_boot_image.c`. The
+      stages call it once the signing script exists; see [Boot
+      tests](documentation/build_system.md#boot-tests).
 - [ ] Write stage 1: check the stage 2 image and jump to it, or stop and show
       the error LEDs. Keep it small, with no MPU setup beyond what the jump
       needs.

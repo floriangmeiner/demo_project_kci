@@ -25,8 +25,18 @@ endif
 BOOT_C  := $(wildcard $(ROOT)/boot/src/*.c)
 STAGE_C := $(wildcard $(ROOT)/$(STAGE)/src/*.c)
 
-SRCS     := $(CUBE_SYSTEM) $(BOOT_C) $(STAGE_C) $(CUBE_STARTUP)
-INCLUDES := $(CUBE_INC) -I$(ROOT)/boot/inc -I$(ROOT)/$(STAGE)/inc
+# Monocypher, for the image signature check; --gc-sections keeps only
+# Ed25519's check and SHA-512
+MONO     := $(ROOT)/vendors/loupvaillant/monocypher/src
+MONO_SRC := $(MONO)/monocypher.c $(MONO)/optional/monocypher-ed25519.c
+MONO_INC := -I$(MONO) -I$(MONO)/optional
+MONO_MISSING := $(filter-out $(wildcard $(MONO_SRC)),$(MONO_SRC))
+ifneq ($(MONO_MISSING),)
+  $(error Monocypher missing: $(MONO_MISSING). Run: git submodule update --init)
+endif
+
+SRCS     := $(CUBE_SYSTEM) $(BOOT_C) $(MONO_SRC) $(STAGE_C) $(CUBE_STARTUP)
+INCLUDES := $(CUBE_INC) -I$(ROOT)/boot/inc -I$(ROOT)/$(STAGE)/inc $(MONO_INC)
 FW_DEFS  += $(LAYOUT_DEFS)
 
 include $(ROOT)/mk/common.mk

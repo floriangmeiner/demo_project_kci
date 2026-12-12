@@ -283,8 +283,10 @@ both. No generated file changes.
 load the stack pointer from the table's first word, and branch to its second.
 Before that, `boot_vectors_ok()` checks the stack pointer is in RAM and the
 reset handler is inside the program, so erased flash is never jumped to.
-For now that's all they check: the header and signature checks come next in
-Slice 4.
+For now that's all they check. The signed image check,
+`boot/src/boot_image.c`, is written and tested on the PC, but the stages
+start calling it only once `make` signs the images, or the board would stop
+booting.
 
 **Flashing:** `make flash-boot` loads both stages with
 `tools/debug/flash_boot.jlink`, and `make flash` loads only the application.
@@ -495,8 +497,23 @@ and 2 s timers.
 
 ### Boot tests
 
-`tests/unit/test_boot_vectors.c` (8 tests) checks `boot_vectors_ok()` from
-`boot/`, which the unit test Makefile builds with a rule of its own: a
+The unit test Makefile builds the tests for `boot/` with rules of their own,
+because that code isn't in `app/`.
+
+`tests/unit/test_boot_image.c` (25 tests) checks `boot_image_check()` with
+the real Monocypher, on images it signs itself with RFC 8032 TEST 1's key.
+Each image sits in a buffer exactly the region's size, so AddressSanitizer
+fails any read past it. A good image passes, including one filling the
+region exactly; then each check fails on its own: erased or zeroed flash
+and a wrong magic, header version or header size; a program one byte too
+big, a size that would wrap, or one too small for its two vectors; another
+load address, as when stage 2's rules meet a stage 2 image; another key, a
+missing signature, and every third bit of the header, program and signature
+flipped in turn, which takes about 2.5 s; and a signed image with a bad
+stack pointer or reset handler. A raised version, a changed reserved byte
+and a shrunk size each fail the signature, because the header is signed.
+
+`tests/unit/test_boot_vectors.c` (8 tests) checks `boot_vectors_ok()`: a
 linked program passes; erased or zeroed flash fails; the stack pointer must
 be word-aligned and in RAM; and the reset handler must have the Thumb bit
 and lie inside the program, past the first two words, without wrapping at

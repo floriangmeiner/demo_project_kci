@@ -54,6 +54,15 @@ $(OUT)/test_boot_%: test_boot_%.c $(ROOT)/boot/src/boot_%.c \
 	@mkdir -p $(@D)
 	$(HOST_CC) $(CFLAGS) -I$(ROOT)/boot/inc $(filter %.c,$^) $(LDFLAGS) -o $@
 
+# The signed image check, with boot_vectors.c and the real Monocypher
+$(OUT)/test_boot_image: test_boot_image.c $(ROOT)/boot/src/boot_image.c \
+               $(ROOT)/boot/inc/boot_image.h $(ROOT)/boot/src/boot_vectors.c \
+               $(ROOT)/boot/inc/boot_vectors.h \
+               $(MONO)/monocypher.c $(MONO)/optional/monocypher-ed25519.c \
+               $(UNITY)/unity.c Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(CFLAGS) -I$(ROOT)/boot/inc $(filter %.c,$^) $(LDFLAGS) -o $@
+
 # Monocypher against the published vectors in crypto_primitives.json
 $(OUT)/test_crypto_primitives: test_crypto_primitives.c $(MONO)/monocypher.c \
                $(MONO)/optional/monocypher-ed25519.c \
