@@ -264,7 +264,7 @@ The CANopen module and the outputs' behavior on link loss are still open; see
 | -     | 1     | Nov 26           | Bring-up and CAN smoke test             | 2            | Done        |
 | -     | 2     | Nov 30           | Unencrypted end-to-end                  | 3            | In progress |
 | -     | 3     | Dec 7            | Secure link and link attacks            | 3 to 4       | In progress |
-| 1     | 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 4            | Not started |
+| 1     | 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 4            | In progress |
 | 2     | 6     | Jan 4            | QSPI A/B slots and recovery             | 3            | Not started |
 | 3     | 7     | Jan 11           | Firmware updates over TFTP              | 1.5          | Not started |
 | 4     | 8     | Jan 11           | ATECC608 device identity                | 2            | Not started |
@@ -711,7 +711,7 @@ Wireshark shows only ciphertext. Record clips.
 
 ## Slice 4 (week of Dec 14): Signed Boot
 
-**Estimate:** 4 working days. **Status:** Not started
+**Estimate:** 4 working days. **Status:** In progress
 
 **Done when:** tampered and old application images and a tampered stage 2 are
 refused, and the LEDs show the boot state. Record clips. **This completes the
@@ -722,19 +722,19 @@ with the J-Link and checks stage 2's signature. Stage 2 checks the application
 in internal flash. All three are loaded with the J-Link, so this slice doesn't
 need QSPI. See [system_boot.md](documentation/system_boot.md).
 
-- [ ] Design the internal flash layout: both stages and the application (1 MB,
-      single bank, uneven sectors). Proposed Dec 11: stage 1 in sectors 0 and
+- [x] Design the internal flash layout: both stages and the application (1 MB,
+      single bank, uneven sectors). Done Dec 11: stage 1 in sectors 0 and
       1, the signed stage 2 image in sector 4 with stage 2 linked at
       `0x08020200`, and the signed application image in sectors 5 to 7 with
       the application linked at `0x08040200`. Each image is a 512-byte
       header, the program, and a 64-byte signature; see [Internal
       flash](documentation/system_memory.md#internal-flash).
-- [ ] Add `stage1/Makefile`, `stage2/Makefile` and their linker scripts, so the
-      build produces both stages and the application. Built Dec 11: the
+- [x] Add `stage1/Makefile`, `stage2/Makefile` and their linker scripts, so the
+      build produces both stages and the application. Done Dec 11: the
       application moved to `0x08040200`, and each stage checks the next
-      program's vector table and jumps to it. Waits for a board test with
-      `make flash-boot` and `make flash`; see [Bootloader
-      stages](documentation/build_system.md#bootloader-stages).
+      program's vector table and jumps to it. On the board, after `make
+      flash-boot` and `make flash`, LD1 blinks and the link comes up; see
+      [Bootloader stages](documentation/build_system.md#bootloader-stages).
 - [ ] Write the image check shared by both stages: the header checks and the
       Ed25519 signature with Monocypher, with host unit tests.
 - [ ] Write stage 1: check the stage 2 image and jump to it, or stop and show
