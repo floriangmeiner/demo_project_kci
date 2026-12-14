@@ -190,30 +190,31 @@ slot it came from, the version counter, the good, pending and trial slots,
 and what boot stage 2 does next. Then the images in internal flash and in
 each QSPI slot, with their roles, and the raw metadata records the state is
 worked out from. All addresses are CPU addresses. For example, on Dec 14,
-2026, after `make APP_VERSION=4 flash`:
+2026, after a development build of `v0.0.1` was flashed straight to
+internal flash:
 
 ```
 Board state
-  Running:           version 4, not from a slot (flashed straight to internal flash)
-  Version counter:   4, the lowest version boot stage 2 accepts
-  Good slot:         B (version 4), the fallback for a rollback or restore
+  Running:           version 0.0.1, not from a slot (flashed straight to internal flash)
+  Version counter:   0.0.1, the lowest version boot stage 2 accepts
+  Good slot:         none: nothing to roll back or restore to
   Pending:           nothing
   On trial:          nothing
   Boot stage 2 now:  checks and runs the image in internal flash as it is
-  If it's refused:   restores slot B (version 4)
+  If it's refused:   stops with the LEDs alternating: there is no good slot
 
 Images
-  Image           At          Version  Image size   Role
-  -----           --          -------  ----------   ----
-  Internal flash  0x08040000  4        134,236 B    running, not from a slot
-  QSPI Slot A     0x90000000  3        134,236 B
-  QSPI Slot B     0x90100000  4        134,236 B    good
+  Image           At          Version   Build          Image size   Role
+  -----           --          -------   -----          ----------   ----
+  Internal flash  0x08040000  0.0.1     f09515e-dirty  134,800 B    running, not from a slot
+  QSPI Slot A     0x90000000  0.0.3     none           134,236 B
+  QSPI Slot B     0x90100000  0.0.4     none           134,236 B
 
 Metadata records (raw)
   Record at   Sequence  Good  Pending  Trial
   ---------   --------  ----  -------  -----
-  0x90200000  3         B     none     none   <- current
-  0x90210000  2         A     none     B      (previous)
+  0x90200000  1         none  none     none   <- current
+  0x90210000  not valid
 ```
 
 `show` can't read QSPI right after a reset: the QSPI peripheral is off, and

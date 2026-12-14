@@ -112,7 +112,7 @@ EOF
     app_image=$(layout APP_IMAGE)
     counter_start=$(layout COUNTER_START)
     counter_size=$(layout COUNTER_SIZE)
-    printf 'ExitOnError 1\ndevice STM32F746NG\nsi SWD\nspeed 4000\nconnect\nsavebin %s 0x%08X 14\nsavebin %s 0x%08X %X\nexit\n' \
+    printf 'ExitOnError 1\ndevice STM32F746NG\nsi SWD\nspeed 4000\nconnect\nsavebin %s 0x%08X 2C\nsavebin %s 0x%08X %X\nexit\n' \
       "$parts/internal_head.bin" "$app_image" \
       "$parts/counter.bin" "$counter_start" "$counter_size" \
       > build/slots/head.jlink
@@ -121,8 +121,8 @@ EOF
     sig=$(python3 tools/boot/meta.py sig-offset "$parts/internal_head.bin")
 
     # The main pass. savebin takes the byte count in hex: 0x14 is one
-    # metadata record, or an image header's fields up to the load address,
-    # and 0x40 a signature. The slots' signatures are read where the
+    # metadata record, 0x2C an image header's fields up to the end of the
+    # build ID, and 0x40 a signature. The slots' signatures are read where the
     # internal image's is: a slot holding the same image has it there.
     # --verify reads the internal image and both whole slots too, about 13
     # seconds; meta.py trims each slot to the size its header gives.
@@ -135,8 +135,8 @@ ClrBP 1
 w4 A0001014 0F20256B
 savebin $parts/copy1.bin $(hex "$meta_1") 14
 savebin $parts/copy2.bin $(hex "$meta_2") 14
-savebin $parts/slot_a_head.bin $(hex "$slot_a") 14
-savebin $parts/slot_b_head.bin $(hex "$slot_b") 14
+savebin $parts/slot_a_head.bin $(hex "$slot_a") 2C
+savebin $parts/slot_b_head.bin $(hex "$slot_b") 2C
 $( [[ -n $sig ]] &&
    printf 'savebin %s 0x%08X 40\n' "$parts/internal_sig.bin" $((app_image + 16#$sig)) &&
    printf 'savebin %s %s 40\n' "$parts/slot_a_sig.bin" "$(hex $((slot_a + 16#$sig)))" &&

@@ -37,6 +37,7 @@
 #include "canopen_master.h" /* CANopen master for the I/O module */
 #include "update_confirm.h" /* confirms an update after it has run a while */
 #include "slot_leds.h"      /* shows the running image's slot on the LEDs */
+#include "build_info.h"     /* the running image's version and build ID */
 #endif
 /* USER CODE END Includes */
 
@@ -169,6 +170,7 @@ int main(void)
    * CubeMX's own build, without our app/ code, shows slot A. */
 #ifdef FW_SYSVIEW
   slot_leds_show();
+  (void)build_info_read();
 #else
   HAL_GPIO_WritePin(EXT_LD_RD_GPIO_Port, EXT_LD_RD_Pin, GPIO_PIN_RESET);
   HAL_GPIO_WritePin(EXT_LD_GN_GPIO_Port, EXT_LD_GN_Pin, GPIO_PIN_SET);
@@ -556,6 +558,7 @@ void StartDefaultTask(void *argument)
 #if FW_SYSVIEW
   trace_start();
   LOG("Boot complete: scheduler and network running");
+  LOG("Image %s", build_info_text);
 #endif
 #ifdef FW_SYSVIEW
   /* Does nothing unless built with MPU_TEST=n; then it faults on purpose */

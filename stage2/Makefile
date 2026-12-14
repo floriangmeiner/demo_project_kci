@@ -33,10 +33,11 @@ FW_DEFS += -DQSPI_TEST=$(QSPI_TEST)
 
 include $(ROOT)/mk/stage.mk
 
-# Boot stage 1 runs only a signed boot stage 2. STAGE2_VERSION=n on the
-# command line sets the version in its header; 1 by default.
-STAGE2_VERSION ?= 1
+# Boot stage 1 runs only a signed boot stage 2. Its version comes from the
+# latest vX.Y.Z Git tag; STAGE2_VERSION=n on the command line sets another,
+# which RELEASE=1 refuses. See mk/version.mk.
+VERSION_OVERRIDE := $(STAGE2_VERSION)
+include $(ROOT)/mk/version.mk
 IMAGE_START    := $(STAGE2_IMAGE)
 IMAGE_REGION   := $(STAGE2_REGION)
-IMAGE_VERSION  := $(STAGE2_VERSION)
 include $(ROOT)/mk/sign.mk

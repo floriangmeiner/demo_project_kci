@@ -34,6 +34,9 @@ import sign_image  # noqa: E402
 BOOT_SEED = bytes.fromhex(
     "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
 
+# A made-up commit hash for the build ID
+COMMIT = bytes.fromhex("3f2a9c1e0102030405060708090a0b0c0d0e0f10")
+
 # The STM32F746's top of RAM, the stack pointer CubeMX's linker script gives
 INITIAL_SP = 0x20050000
 
@@ -48,11 +51,12 @@ def program(load_address: int, size: int) -> bytes:
 
 
 def vector(source: str, load_address: int, region_size: int,
-           version: int, size: int) -> dict:
+           version: int, size: int, commit: bytes, dirty: bool) -> dict:
     prog = program(load_address, size)
     image = sign_image.build_image(prog, seed=BOOT_SEED, version=version,
                                    load_address=load_address,
-                                   region_size=region_size)
+                                   region_size=region_size, commit=commit,
+                                   dirty=dirty)
     public = Ed25519PrivateKey.from_private_bytes(BOOT_SEED).public_key()
     return {
         "source": source,
@@ -64,6 +68,8 @@ def vector(source: str, load_address: int, region_size: int,
         "load_address": load_address,
         "region_size": region_size,
         "version": version,
+        "commit": commit.hex(),
+        "dirty": int(dirty),
     }
 
 
@@ -78,9 +84,10 @@ def main() -> None:
             "integers.",
         ],
         "image": [
-            vector("application, version 1", 0x08040200, 786432, 1, 256),
-            vector("stage 2, version 0x01020304", 0x08020200, 131072,
-                   0x01020304, 100),
+            vector("application, version 0.0.1, dirty", 0x08040200,
+                   786432, 1, 256, COMMIT, True),
+            vector("stage 2, version 1.2.772, clean", 0x08020200, 131072,
+                   0x01020304, 100, COMMIT, False),
         ],
     }
     OUT.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")

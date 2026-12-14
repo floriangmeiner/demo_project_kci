@@ -107,23 +107,54 @@ def test_write_then_state(tmp_path, capsys):
     ]
 
 
-def header(version=3, program_size=133904 - 576, magic=b"KPLR", fmt=1,
-           size=512, load=0x08040200):
-    return struct.pack("<4sHHIII", magic, fmt, size, program_size, version,
-                       load)
+COMMIT = bytes.fromhex("3f2a9c1e0102030405060708090a0b0c0d0e0f10")
+
+
+def header(version=3, program_size=133904 - 576, magic=b"KPLR", fmt=2,
+           size=512, load=0x08040200, dirty=False, commit=COMMIT):
+    """The header's first HEADER_READ_SIZE bytes, as sign_image.py writes
+    them; format 1 has zeros where format 2 has the build ID"""
+    fields = struct.pack("<4sHHIII", magic, fmt, size, program_size,
+                         version, load)
+    if fmt == 1:
+        return fields + bytes(24)
+    return fields + struct.pack("<I20s", int(dirty), commit)
 
 
 def test_a_slot_header_matches_the_signing_script():
     # The same fields, in the same order, as tools/boot/sign_image.py
     sign_image = (ROOT / "tools" / "boot" / "sign_image.py").read_text()
-    assert 'struct.pack("<4sHHIII"' in sign_image
-    assert meta.HEADER_FIELDS == "<4sHHIII"
+    assert 'struct.pack("<4sHHIIII20s"' in sign_image
+    assert meta.HEADER_FIELDS + meta.BUILD_FIELDS[1:] == "<4sHHIIII20s"
     assert meta.HEADER_FIELDS_SIZE == 20
+    assert meta.HEADER_READ_SIZE == 44
 
 
-def test_a_slot_header_gives_the_version_and_image_size():
-    assert meta.decode_header(header()) == {
-        "version": 3, "image_size": 133904, "load_address": 0x08040200}
+def test_a_slot_header_gives_the_version_size_and_build():
+    assert meta.decode_header(header(dirty=True)) == {
+        "version": 3, "image_size": 133904, "load_address": 0x08040200,
+        "format": 2, "build": {"commit": COMMIT.hex(), "dirty": True}}
+
+
+def test_a_format_1_header_has_no_build():
+    decoded = meta.decode_header(header(fmt=1))
+    assert decoded["version"] == 3
+    assert decoded["build"] is None
+    assert meta.build_text(decoded) == "none"
+
+
+def test_the_build_is_a_short_hash():
+    assert meta.build_text(meta.decode_header(header())) == "3f2a9c1"
+    assert (meta.build_text(meta.decode_header(header(dirty=True)))
+            == "3f2a9c1-dirty")
+
+
+@pytest.mark.parametrize("version,text", [
+    (1, "0.0.1"), (0x01020003, "1.2.3"), (0xFFFFFFFF, "255.255.65535"),
+])
+def test_versions_show_as_major_minor_patch(version, text):
+    # As tools/boot/git_version.py packs them
+    assert meta.version_text(version) == text
 
 
 def test_an_erased_slot_says_so():
@@ -131,7 +162,7 @@ def test_an_erased_slot_says_so():
 
 
 @pytest.mark.parametrize("raw", [
-    header(magic=b"KPMD"), header(fmt=2), header(size=256), b"\x00" * 20,
+    header(magic=b"KPMD"), header(fmt=3), header(size=256), b"\x00" * 44,
     header()[:19],
 ])
 def test_anything_else_is_no_image(raw):
@@ -285,14 +316,14 @@ def test_a_settled_board_says_what_runs_and_what_would_be_restored():
     record = meta.decode(meta.encode(3, B, NONE, NONE))
     assert state(record, b, [a, b]) == [
         "Board state",
-        "  Running:           version 4, the image in slot B",
-        "  Good slot:         B (version 4), the fallback for a rollback "
+        "  Running:           version 0.0.4, the image in slot B",
+        "  Good slot:         B (version 0.0.4), the fallback for a rollback "
         "or restore",
         "  Pending:           nothing",
         "  On trial:          nothing",
         "  Boot stage 2 now:  checks and runs the image in internal flash "
         "as it is",
-        "  If it's refused:   restores slot B (version 4)",
+        "  If it's refused:   restores slot B (version 0.0.4)",
     ]
 
 
@@ -300,10 +331,10 @@ def test_an_unconfirmed_trial_says_it_rolls_back():
     a, b = (header(version=3), SIG_A), (header(version=4), SIG_B)
     record = meta.decode(meta.encode(2, A, NONE, B))
     lines = state(record, b, [a, b])
-    assert lines[4] == ("  On trial:          B (version 4), waiting for "
+    assert lines[4] == ("  On trial:          B (version 0.0.4), waiting for "
                         "the application to confirm it")
     assert lines[5] == ("  Boot stage 2 now:  rolls back: installs slot A "
-                        "(version 3) over the unconfirmed slot B")
+                        "(version 0.0.3) over the unconfirmed slot B")
     assert len(lines) == 6
 
 
@@ -311,16 +342,16 @@ def test_a_pending_slot_says_it_installs():
     a, b = (header(version=3), SIG_A), (header(version=4), SIG_B)
     record = meta.decode(meta.encode(1, A, B, NONE))
     lines = state(record, a, [a, b])
-    assert lines[3] == "  Pending:           B (version 4), to be installed"
-    assert lines[5] == ("  Boot stage 2 now:  installs slot B (version 4) "
+    assert lines[3] == "  Pending:           B (version 0.0.4), to be installed"
+    assert lines[5] == ("  Boot stage 2 now:  installs slot B (version 0.0.4) "
                         "and puts it on trial")
 
 
 def test_a_build_flashed_directly_is_not_from_a_slot():
     a, b = (header(version=3), SIG_A), (header(version=4), SIG_B)
     lines = state(None, (header(version=5), bytes(64)), [a, b])
-    assert lines[1] == ("  Running:           version 5, not from a slot "
-                        "(flashed straight to internal flash)")
+    assert lines[1] == ("  Running:           version 0.0.5, not from a "
+                        "slot (flashed straight to internal flash)")
     assert lines[2] == ("  Metadata:          no valid record, so no slot "
                         "is in use")
     assert lines[-1] == ("  If it's refused:   stops with the LEDs "
@@ -339,23 +370,27 @@ def test_the_images_show_internal_flash_and_each_slots_role():
         b, [a, b], (meta.INTERNAL_ADDRESS, *meta.SLOT_ADDRESSES), record,
         B) == [
         "Images",
-        "  Image           At          Version  Image size   Role",
-        "  -----           --          -------  ----------   ----",
-        "  Internal flash  0x08040000  4        133,904 B    running, copy of "
-        "QSPI Slot B",
-        "  QSPI Slot A     0x90000000  3        133,904 B    good",
-        "  QSPI Slot B     0x90100000  4        133,904 B    on trial, in "
-        "internal flash",
+        "  Image           At          Version   Build          Image size   "
+        "Role",
+        "  -----           --          -------   -----          ----------   "
+        "----",
+        "  Internal flash  0x08040000  0.0.4     3f2a9c1        133,904 B    "
+        "running, copy of QSPI Slot B",
+        "  QSPI Slot A     0x90000000  0.0.3     3f2a9c1        133,904 B    "
+        "good",
+        "  QSPI Slot B     0x90100000  0.0.4     3f2a9c1        133,904 B    "
+        "on trial, in internal flash",
     ]
 
 
 def test_an_image_not_from_a_slot_says_so():
     lines = meta.state_images(
-        header(version=5), [b"\xff" * 20, header(version=4)],
+        header(version=5), [b"\xff" * 44, header(version=4, fmt=1)],
         (meta.INTERNAL_ADDRESS, *meta.SLOT_ADDRESSES), None, NONE)
     assert lines[3].endswith("running, not from a slot")
     assert lines[4] == "  QSPI Slot A     0x90000000  erased"
-    assert lines[5] == "  QSPI Slot B     0x90100000  4        133,904 B"
+    assert lines[5] == ("  QSPI Slot B     0x90100000  0.0.4     none    "
+                        "       133,904 B")
 
 
 def test_the_images_with_signatures_checked():
@@ -364,9 +399,9 @@ def test_the_images_with_signatures_checked():
         b, [a, b], (meta.INTERNAL_ADDRESS, *meta.SLOT_ADDRESSES), None, B,
         [["boot_test.pub"], [], ["boot_test.pub"]])
     assert lines[0] == "Images (signatures checked against keys/)"
-    assert lines[3] == ("  Internal flash  0x08040000  4        133,904 B    "
-                        "valid: boot_test.pub             "
-                        "running, copy of QSPI Slot B")
+    assert lines[3] == ("  Internal flash  0x08040000  0.0.4     3f2a9c1   "
+                        "     133,904 B    valid: boot_test.pub            "
+                        " running, copy of QSPI Slot B")
     assert "not valid with any key in keys/" in lines[4]
 
 
@@ -387,8 +422,8 @@ def test_the_board_state_gives_the_counter():
     a, b = (header(version=3), SIG_A), (header(version=4), SIG_B)
     record = meta.decode(meta.encode(3, B, NONE, NONE))
     lines = meta.board_state(record, b[0], B, [a[0], b[0]], counter=4)
-    assert lines[2] == ("  Version counter:   4, the lowest version boot "
-                        "stage 2 accepts")
+    assert lines[2] == ("  Version counter:   0.0.4, the lowest version "
+                        "boot stage 2 accepts")
 
 
 def test_sig_offset_prints_where_the_signature_is(tmp_path, capsys):

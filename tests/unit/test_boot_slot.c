@@ -26,7 +26,7 @@ static void make_header(uint32_t program_size, uint32_t version)
 {
   memset(header, 0, sizeof header);
   memcpy(header, "KPLR", 4);
-  header[4] = 1;      /* header format */
+  header[4] = 2;      /* header format */
   header[6] = 0x00;   /* header size 512, little-endian */
   header[7] = 0x02;
   put_u32(&header[8], program_size);
@@ -85,11 +85,21 @@ static void test_a_wrong_magic_format_or_header_size_is_refused(void)
   header[0] = 'X';
   TEST_ASSERT_FALSE(boot_slot_signature_offset(header, REGION, &offset));
   make_header(1000u, 3u);
-  header[4] = 2;
+  header[4] = 3;
   TEST_ASSERT_FALSE(boot_slot_signature_offset(header, REGION, &offset));
   make_header(1000u, 3u);
   header[7] = 0x01;  /* 256 */
   TEST_ASSERT_FALSE(boot_slot_signature_offset(header, REGION, &offset));
+}
+
+static void test_a_format_1_header_still_gives_its_signature_offset(void)
+{
+  /* Images signed before the build ID was added */
+  uint32_t offset = 0;
+  make_header(1000u, 3u);
+  header[4] = 1;
+  TEST_ASSERT_TRUE(boot_slot_signature_offset(header, REGION, &offset));
+  TEST_ASSERT_EQUAL_UINT32(512u + 1000u, offset);
 }
 
 static void test_the_same_header_and_signature_are_the_same_image(void)
@@ -130,6 +140,7 @@ int main(void)
   RUN_TEST(test_a_huge_program_size_cannot_wrap);
   RUN_TEST(test_erased_flash_is_not_an_image);
   RUN_TEST(test_a_wrong_magic_format_or_header_size_is_refused);
+  RUN_TEST(test_a_format_1_header_still_gives_its_signature_offset);
   RUN_TEST(test_the_same_header_and_signature_are_the_same_image);
   RUN_TEST(test_any_different_byte_is_a_different_image);
   return UNITY_END();

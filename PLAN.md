@@ -884,8 +884,14 @@ good one. Record a clip.
       itself. See [Security demos](#security-demos). Dec 14: run by hand
       with `slots.sh` and `APP_CONFIRM=0`; scripting it waits for the other
       boot demos.
-- [ ] Version images from Git, as its own step after the items above. Added
-      Dec 14:
+- [x] Version images from Git, as its own step after the items above. Added
+      Dec 14. Done Dec 14: `tools/boot/git_version.py` through
+      `mk/version.mk`, header format 2 with the build ID, `RELEASE=1`, and
+      `APP_VERSION` and `STAGE2_VERSION` kept as overrides for test builds.
+      On the board, a `v0.0.1` development build ran after the counter was
+      erased, `slots.sh show` gave its build `f09515e-dirty`, and the
+      application read the same from its own header. See [Image
+      versions](documentation/build_system.md#image-versions).
   - Tag releases with semantic versions (`v1.2.3`), and derive the header
     version from the latest tag instead of `APP_VERSION`, packed as
     `major << 24 | minor << 16 | patch` (8, 8 and 16 bits), so the numbers

@@ -300,6 +300,21 @@ tests) and `boot/src/boot_counter_flash.c` (writing them on the board).
 - With sector 3, the rollback demo can be run as often as needed:
   `make counter-reset` puts the board back.
 
+### What the counter compares
+
+Since Dec 14 the version is the image's release tag, `vX.Y.Z` packed as
+`X << 24 | Y << 16 | Z`, so every release raises the counter; see [Image
+versions](build_system.md#image-versions). That's fine for erasable flash,
+with 8,192 raises before the sector starts again.
+
+In OTP it would not be. Each raise of an OTP counter uses bits for good, and
+about 192 raises would last only as many releases. A production build
+should keep a separate small security counter in the header, raised only
+for a release that fixes a security problem, and compare that with the OTP
+counter instead of the release version. Releases that only add features
+then use no OTP, and an old image with a known flaw is still refused. Not
+built for the demo.
+
 ### Weaknesses this leaves
 
 | Weakness | Who can use it | Production answer |

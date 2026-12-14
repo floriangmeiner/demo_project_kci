@@ -41,21 +41,49 @@ def test_reproduces_the_shared_vectors(v):
     image = sign_image.build_image(
         bytes.fromhex(v["program"]), seed=bytes.fromhex(v["seed"]),
         version=v["version"], load_address=v["load_address"],
-        region_size=v["region_size"])
+        region_size=v["region_size"], commit=bytes.fromhex(v["commit"]),
+        dirty=bool(v["dirty"]))
     assert image.hex() == v["image"]
 
 
 def test_header_layout():
     image = build(version=0x01020304)
     assert image[0:4] == b"KPLR"
-    assert int.from_bytes(image[4:6], "little") == 1
+    assert int.from_bytes(image[4:6], "little") == 2
     assert int.from_bytes(image[6:8], "little") == 512
     assert int.from_bytes(image[8:12], "little") == len(PROGRAM)
     assert int.from_bytes(image[12:16], "little") == 0x01020304
     assert int.from_bytes(image[16:20], "little") == LOAD
-    assert image[20:512] == bytes(492)
+    assert image[20:24] == bytes(4)     # build flags: clean
+    assert image[24:44] == bytes(20)    # no commit given
+    assert image[44:512] == bytes(468)
     assert image[512:512 + len(PROGRAM)] == PROGRAM
     assert len(image) == 512 + len(PROGRAM) + 64
+
+
+def test_the_build_id_follows_the_load_address():
+    commit = bytes(range(1, 21))
+    image = build(commit=commit, dirty=True)
+    assert int.from_bytes(image[20:24], "little") == 1   # dirty
+    assert image[24:44] == commit
+    assert image[44:512] == bytes(468)
+
+
+def test_the_build_id_is_signed():
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+    image = bytearray(build(commit=bytes(range(1, 21))))
+    image[20] ^= 1   # the dirty flag
+    public = Ed25519PrivateKey.from_private_bytes(SEED).public_key()
+    with pytest.raises(InvalidSignature):
+        public.verify(bytes(image[-64:]), bytes(image[:-64]))
+
+
+def test_refuses_a_commit_of_the_wrong_length():
+    with pytest.raises(sign_image.ImageError):
+        build(commit=bytes(19))
 
 
 def test_signature_covers_header_and_program():
@@ -112,10 +140,23 @@ def test_command_line_writes_the_image(tmp_path):
     (tmp_path / "key.seed").write_bytes(SEED)
     (tmp_path / "program.bin").write_bytes(PROGRAM)
     r = run("--key", tmp_path / "key.seed", "--load-address", hex(LOAD),
-            "--region-size", REGION, "--version", 1,
+            "--region-size", REGION, "--version", V["version"],
+            "--commit", V["commit"], "--dirty",
             tmp_path / "program.bin", tmp_path / "image.bin")
     assert r.returncode == 0, r.stderr
+    assert V["dirty"] == 1
     assert (tmp_path / "image.bin").read_bytes().hex() == V["image"]
+    assert "version 0.0.1 (0x00000001), build 3f2a9c1-dirty" in r.stdout
+
+
+def test_command_line_refuses_a_short_commit(tmp_path):
+    (tmp_path / "key.seed").write_bytes(SEED)
+    (tmp_path / "program.bin").write_bytes(PROGRAM)
+    r = run("--key", tmp_path / "key.seed", "--load-address", hex(LOAD),
+            "--region-size", REGION, "--version", 1, "--commit", "3f2a9c1",
+            tmp_path / "program.bin", tmp_path / "image.bin")
+    assert r.returncode == 2
+    assert "40 hex digits" in r.stderr
 
 
 def test_command_line_explains_a_missing_key(tmp_path):

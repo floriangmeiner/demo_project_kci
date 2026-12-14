@@ -13,7 +13,11 @@
 #                  0, the default, builds none. See app/inc/atecc_probe.h
 #   CAN_SMOKE=1    run the CAN smoke test in canOpenTask; it never returns.
 #                  0, the default, builds none. See app/inc/can_smoke.h
-#   APP_VERSION=n  the version in the signed image's header; 1 by default
+#   APP_VERSION=n  the version in the signed image's header, instead of
+#                  the one from the latest vX.Y.Z Git tag. For test builds;
+#                  RELEASE=1 refuses it. See mk/version.mk
+#   RELEASE=1      stop unless HEAD is exactly on a vX.Y.Z tag and the tree
+#                  is clean, untracked files included
 #   APP_CONFIRM=0  build an image that never confirms itself after an
 #                  update, so boot stage 2 rolls it back. 1, the default,
 #                  confirms. See app/inc/update_confirm.h
@@ -87,11 +91,13 @@ endif
 
 # --- Firmware version -----------------------------------------------------------
 
-# FW_VERSION comes from `git describe`, written to a generated header that
-# only changes when the version does. So a new commit rebuilds the one file
-# that includes it, and an unchanged version rebuilds nothing.
+# The image version and build ID come from Git, in mk/version.mk. FW_VERSION,
+# git describe with -dirty, goes into a generated header that only changes
+# when the version does. So a new commit rebuilds the one file that
+# includes it, and an unchanged version rebuilds nothing.
+VERSION_OVERRIDE := $(APP_VERSION)
+include $(ROOT)/mk/version.mk
 GEN        := $(OUT)/gen
-FW_VERSION := $(shell git -C $(ROOT) describe --tags --always --dirty 2>/dev/null || echo unknown)
 $(shell mkdir -p $(GEN) && \
   printf '#define FW_VERSION "%s"\n' '$(FW_VERSION)' > $(GEN)/fw_version.h.new && \
   (cmp -s $(GEN)/fw_version.h.new $(GEN)/fw_version.h || \
@@ -103,10 +109,12 @@ $(shell mkdir -p $(GEN) && \
 APP_C := $(wildcard $(ROOT)/app/src/*.c)
 
 # Shared with the boot stages: the QSPI driver, the update metadata and the
-# update rules for the confirm step (app/src/update_confirm.c), and the slot
-# matching for the slot LEDs (app/src/slot_leds.c)
+# update rules for the confirm step (app/src/update_confirm.c), the slot
+# matching for the slot LEDs (app/src/slot_leds.c), and the build ID
+# reader (app/src/build_info.c)
 BOOT_C := $(addprefix $(ROOT)/boot/src/,boot_qspi.c boot_meta.c \
-            boot_meta_flash.c boot_update.c boot_slot.c boot_slot_flash.c)
+            boot_meta_flash.c boot_update.c boot_slot.c boot_slot_flash.c \
+            boot_build.c)
 
 SRCS     := $(CUBE_C) $(APP_C) $(BOOT_C) $(MONO_SRC) $(SEGGER_SRC) $(CUBE_ASM)
 INCLUDES := $(CUBE_INC) -I$(ROOT)/app/inc -I$(ROOT)/boot/inc -I$(GEN) \
@@ -183,8 +191,6 @@ firmware: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).hex $(OUT)/$(TARGET).bin
 
 # Boot stage 2 runs only a signed image: header at APP_IMAGE, program at
 # APP_ORIGIN. make flash loads kepler_demo_app_signed.hex.
-APP_VERSION   ?= 1
 IMAGE_START   := $(APP_IMAGE)
 IMAGE_REGION  := $(APP_REGION)
-IMAGE_VERSION := $(APP_VERSION)
 include $(ROOT)/mk/sign.mk

@@ -173,9 +173,29 @@ static void test_a_wrong_magic_fails(void)
 
 static void test_another_header_version_fails(void)
 {
-  put_u16(image + BOOT_IMAGE_HEADER_VERSION_OFFSET, 2u);
+  put_u16(image + BOOT_IMAGE_HEADER_VERSION_OFFSET, 3u);
   sign(PROGRAM_SIZE);
   TEST_ASSERT_EQUAL(BOOT_IMAGE_BAD_HEADER_VERSION, check());
+  put_u16(image + BOOT_IMAGE_HEADER_VERSION_OFFSET, 0u);
+  sign(PROGRAM_SIZE);
+  TEST_ASSERT_EQUAL(BOOT_IMAGE_BAD_HEADER_VERSION, check());
+}
+
+static void test_a_format_1_image_still_passes(void)
+{
+  /* Signed before the build ID was added: bytes 20 to 43 are zeros */
+  put_u16(image + BOOT_IMAGE_HEADER_VERSION_OFFSET,
+          BOOT_IMAGE_HEADER_VERSION_1);
+  sign(PROGRAM_SIZE);
+  TEST_ASSERT_EQUAL(BOOT_IMAGE_OK, check());
+}
+
+static void test_a_changed_build_id_fails_the_signature(void)
+{
+  /* The build ID is inside the signed header: setting the dirty flag
+   * after signing breaks the signature */
+  image[BOOT_IMAGE_BUILD_FLAGS_OFFSET] ^= 1u;
+  TEST_ASSERT_EQUAL(BOOT_IMAGE_BAD_SIGNATURE, check());
 }
 
 static void test_another_header_size_fails(void)
@@ -412,6 +432,8 @@ int main(void)
   RUN_TEST(test_zeroed_flash_has_bad_magic);
   RUN_TEST(test_a_wrong_magic_fails);
   RUN_TEST(test_another_header_version_fails);
+  RUN_TEST(test_a_format_1_image_still_passes);
+  RUN_TEST(test_a_changed_build_id_fails_the_signature);
   RUN_TEST(test_another_header_size_fails);
   RUN_TEST(test_a_program_one_byte_too_big_fails);
   RUN_TEST(test_a_huge_size_cant_wrap);

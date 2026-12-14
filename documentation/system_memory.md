@@ -85,6 +85,9 @@ linked at `0x08020200`.
   table comes first, and `VTOR` needs it aligned to the table's size rounded
   up to a power of two: 114 entries of 4 bytes, so 512. That's why the header
   is 512 bytes, most of it reserved.
+- **The header records the build,** from format 2 on: the commit the image
+  was built from and whether the tree was dirty. See [Image
+  versions](build_system.md#image-versions).
 - **The signature goes after the program,** where the header's Image size
   says. The largest application is 786,432 - 512 - 64 = 785,856 bytes, and
   the largest boot stage 2 is 131,072 - 512 - 64 = 130,496 bytes.
@@ -94,18 +97,24 @@ All fields are little-endian, like the CPU:
 | Offset | Size | Field | Value |
 | ------ | ---- | ----- | ----- |
 | 0 | 4 | Magic | `KPLR`, bytes `4b 50 4c 52` |
-| 4 | 2 | Header version | `1` |
+| 4 | 2 | Header version | `2`; `1` is still accepted |
 | 6 | 2 | Header size | `512` |
 | 8 | 4 | Image size | Bytes of program after the header, not counting the signature |
-| 12 | 4 | Version | The image's version |
+| 12 | 4 | Version | The image's version: the latest `vX.Y.Z` tag as `X << 24 \| Y << 16 \| Z` |
 | 16 | 4 | Load address | Where the program is linked: `0x08020200` for boot stage 2, `0x08040200` for the application |
-| 20 | 492 | Reserved | All zeros |
+| 20 | 4 | Build flags | Bit 0: built from a dirty tree. Other bits zero. Format 1: zero |
+| 24 | 20 | Commit | The commit hash the image was built from; zeros outside Git. Format 1: zeros |
+| 44 | 468 | Reserved | All zeros |
+
+Format 1, used until Dec 14, is the same without the build ID: bytes 20 to
+43 are reserved zeros. Boot stage 2 accepts both, so images signed before
+format 2 still install.
 
 The header is read before the signature has been checked, so every field is
 untrusted until then. Boot stage 1 checking boot stage 2, and boot stage 2
 checking the application, both check in this order:
 
-1. Magic, header version and header size.
+1. Magic, header version (1 or 2) and header size.
 2. Image size: the program and the signature must fit in the image's
    sectors, sector 4 or sectors 5 to 7.
 3. Load address: the only one allowed for that image.

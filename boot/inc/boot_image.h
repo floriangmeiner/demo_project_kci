@@ -15,6 +15,7 @@
 #ifndef BOOT_IMAGE_H
 #define BOOT_IMAGE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define BOOT_IMAGE_HEADER_SIZE 512u
@@ -28,10 +29,25 @@
 #define BOOT_IMAGE_SIZE_OFFSET           8u   /* 4 bytes, program only */
 #define BOOT_IMAGE_VERSION_OFFSET        12u  /* 4 bytes */
 #define BOOT_IMAGE_LOAD_ADDRESS_OFFSET   16u  /* 4 bytes */
+/* Format 2 only: the build ID, read with boot_build.h */
+#define BOOT_IMAGE_BUILD_FLAGS_OFFSET    20u  /* 4 bytes */
+#define BOOT_IMAGE_COMMIT_OFFSET         24u  /* 20 bytes */
+#define BOOT_IMAGE_COMMIT_SIZE           20u
 
 /* "KPLR" read as a little-endian word */
 #define BOOT_IMAGE_MAGIC          0x524c504bu
-#define BOOT_IMAGE_HEADER_VERSION 1u
+/* The header format sign_image.py writes: 2, with the build ID. Format 1,
+ * without it, is still accepted, so images signed before format 2 still
+ * install; its bytes 20 to 43 are reserved zeros. */
+#define BOOT_IMAGE_HEADER_VERSION   2u
+#define BOOT_IMAGE_HEADER_VERSION_1 1u
+
+/* True for a header format this code reads */
+static inline bool boot_image_format_known(uint32_t header_version)
+{
+  return header_version == BOOT_IMAGE_HEADER_VERSION ||
+         header_version == BOOT_IMAGE_HEADER_VERSION_1;
+}
 
 /* Each result names the first check that failed, in the order they run */
 typedef enum {
@@ -64,7 +80,7 @@ typedef struct {
 /*
  * Checks the image starting at image, which may run to
  * rules->region_size bytes, in this order:
- *   1. magic, header version and header size;
+ *   1. magic, header version (1 or 2) and header size;
  *   2. image size: the program and the signature fit in the region, and
  *      the program holds at least a stack pointer and a reset handler;
  *   3. load address: rules->load_address;

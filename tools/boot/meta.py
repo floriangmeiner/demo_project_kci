@@ -10,7 +10,7 @@ through the first record's worth of QSPI_META_2, so the J-Link leaves copy
 2 erased and boot stage 2 reads the new copy 1 whatever copy 2 held before.
 
 sig-offset prints where an image's signature starts, from the
-HEADER_FIELDS_SIZE dump of its header, in hex for J-Link savebin.
+HEADER_READ_SIZE dump of its header, in hex for J-Link savebin.
 
 state is what tools/debug/slots.sh show prints: the board state in words,
 the images in internal flash and in the two slots, and the raw metadata
@@ -43,12 +43,17 @@ META_OFFSETS = (0x200000, 0x210000)  # QSPI_META_1 and _2, as mk/layout.mk
 
 # The signed image header's first fields, as tools/boot/sign_image.py
 HEADER_MAGIC = b"KPLR"
-HEADER_VERSION = 1
 HEADER_SIZE = 512
 SIGNATURE_SIZE = 64
 HEADER_FIELDS = "<4sHHIII"  # magic, format, header size, program size,
                             # version, load address
 HEADER_FIELDS_SIZE = struct.calcsize(HEADER_FIELDS)
+# Format 2 adds the build ID after them: a flags word, bit 0 dirty, and
+# the 20-byte commit hash. Format 1 has zeros there and is still accepted.
+HEADER_FORMATS = (1, 2)
+BUILD_FIELDS = "<I20s"
+FLAG_DIRTY = 0x1
+HEADER_READ_SIZE = HEADER_FIELDS_SIZE + struct.calcsize(BUILD_FIELDS)
 SLOT_OFFSETS = (0x000000, 0x100000)  # QSPI_SLOT_A and _B, as mk/layout.mk
 
 # CPU addresses, for state: QSPI is mapped at 0x90000000
@@ -138,19 +143,40 @@ def table(copies: list[dict | None],
 
 
 def decode_header(raw: bytes) -> dict | str:
-    """A slot's image header fields, or the text "erased" or "no image"."""
-    if len(raw) != HEADER_FIELDS_SIZE:
+    """An image's header fields, or the text "erased" or "no image". raw is
+    the header's start: HEADER_FIELDS_SIZE bytes or more, HEADER_READ_SIZE
+    for the build ID. "build" is None for format 1, which has none."""
+    if len(raw) < HEADER_FIELDS_SIZE:
         return "no image"
-    if raw == b"\xff" * HEADER_FIELDS_SIZE:
+    if raw == b"\xff" * len(raw):
         return "erased"
     magic, fmt, header_size, program_size, version, load_address = (
-        struct.unpack(HEADER_FIELDS, raw))
-    if (magic != HEADER_MAGIC or fmt != HEADER_VERSION
+        struct.unpack_from(HEADER_FIELDS, raw))
+    if (magic != HEADER_MAGIC or fmt not in HEADER_FORMATS
             or header_size != HEADER_SIZE):
         return "no image"
+    build = None
+    if fmt == 2 and len(raw) >= HEADER_READ_SIZE:
+        flags, commit = struct.unpack_from(BUILD_FIELDS, raw,
+                                           HEADER_FIELDS_SIZE)
+        build = {"commit": commit.hex(), "dirty": bool(flags & FLAG_DIRTY)}
     return {"version": version,
             "image_size": HEADER_SIZE + program_size + SIGNATURE_SIZE,
-            "load_address": load_address}
+            "load_address": load_address, "format": fmt, "build": build}
+
+
+def version_text(version: int) -> str:
+    """A packed version as MAJOR.MINOR.PATCH, as tools/boot/git_version.py
+    packs it"""
+    return f"{version >> 24}.{(version >> 16) & 0xFF}.{version & 0xFFFF}"
+
+
+def build_text(header: dict) -> str:
+    """The build ID as a short hash, with -dirty, or "none" for format 1"""
+    build = header["build"]
+    if build is None:
+        return "none"
+    return build["commit"][:7] + ("-dirty" if build["dirty"] else "")
 
 
 def load_keys(directory: Path) -> dict[str, bytes]:
@@ -168,7 +194,7 @@ def signed_by(image: bytes, keys: dict[str, bytes]) -> list[str]:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import (
         Ed25519PublicKey,
     )
-    header = decode_header(image[:HEADER_FIELDS_SIZE])
+    header = decode_header(image[:HEADER_READ_SIZE])
     if isinstance(header, str) or len(image) < header["image_size"]:
         return []
     signed = image[:header["image_size"] - SIGNATURE_SIZE]
@@ -207,11 +233,12 @@ def read_part(path: Path | None) -> bytes:
 
 def same_image(head_a: bytes, sig_a: bytes, head_b: bytes,
                sig_b: bytes) -> bool:
-    """As boot_slot_same_image(): the identifying header bytes and the
-    signature both match"""
-    return (len(head_a) == HEADER_FIELDS_SIZE and
+    """As boot_slot_same_image(): the identifying header bytes, magic to
+    load address, and the signature both match"""
+    return (len(head_a) >= HEADER_FIELDS_SIZE and
             len(sig_a) == SIGNATURE_SIZE and
-            head_a == head_b and sig_a == sig_b)
+            head_a[:HEADER_FIELDS_SIZE] == head_b[:HEADER_FIELDS_SIZE] and
+            sig_a == sig_b)
 
 
 def running_slot(internal: tuple[bytes, bytes],
@@ -260,23 +287,25 @@ def board_state(record: dict | None, internal_header: bytes, running: int,
         name = SLOT_NAMES[slot_number]
         if isinstance(header, str):
             return f"{name} ({header})"
-        return f"{name} (version {header['version']})"
+        return f"{name} (version {version_text(header['version'])})"
 
     internal = decode_header(internal_header)
     if isinstance(internal, str):
         running_text = "no valid image in internal flash"
     elif running == none:
-        running_text = (f"version {internal['version']}, not from a slot "
+        running_text = (f"version {version_text(internal['version'])}, "
+                        "not from a slot "
                         "(flashed straight to internal flash)")
     else:
-        running_text = (f"version {internal['version']}, the image in slot "
-                        f"{SLOT_NAMES[running]}")
+        running_text = (f"version {version_text(internal['version'])}, the "
+                        f"image in slot {SLOT_NAMES[running]}")
 
     lines = ["Board state", STATE_LABEL.format("Running:", running_text)]
     if counter is not None:
         lines.append(STATE_LABEL.format(
             "Version counter:",
-            f"{counter}, the lowest version boot stage 2 accepts"))
+            f"{version_text(counter)}, the lowest version boot stage 2 "
+            "accepts"))
     if record is None:
         lines.append(STATE_LABEL.format(
             "Metadata:", "no valid record, so no slot is in use"))
@@ -314,8 +343,8 @@ def board_state(record: dict | None, internal_header: bytes, running: int,
     return lines
 
 
-STATE_IMAGE_FORMAT = "  {:<16}{:<12}{:<9}{:<13}{}"
-STATE_IMAGE_FORMAT_VERIFIED = "  {:<16}{:<12}{:<9}{:<13}{:<33}{}"
+STATE_IMAGE_FORMAT = "  {:<16}{:<12}{:<10}{:<15}{:<13}{}"
+STATE_IMAGE_FORMAT_VERIFIED = "  {:<16}{:<12}{:<10}{:<15}{:<13}{:<33}{}"
 
 
 def slot_roles(slot_number: int, record: dict | None, running: int) -> str:
@@ -349,7 +378,7 @@ def state_images(internal_header: bytes, slot_headers: list[bytes],
     with its role: running, or in the current metadata record"""
     verified = signatures is not None
     form = STATE_IMAGE_FORMAT_VERIFIED if verified else STATE_IMAGE_FORMAT
-    columns = ["Image", "At", "Version", "Image size"]
+    columns = ["Image", "At", "Version", "Build", "Image size"]
     if verified:
         columns.append("Signature")
     columns.append("Role")
@@ -366,11 +395,12 @@ def state_images(internal_header: bytes, slot_headers: list[bytes],
                                                               addresses)):
         header = decode_header(head)
         if isinstance(header, str):
-            version, size = header, ""
+            version, build, size = header, "", ""
         else:
-            version = str(header["version"])
+            version = version_text(header["version"])
+            build = build_text(header)
             size = f"{header['image_size']:,} B"
-        cells = [name, address_name(address), version, size]
+        cells = [name, address_name(address), version, build, size]
         if verified:
             cells.append(signature_text(signatures[index])
                          if not isinstance(header, str) else "")

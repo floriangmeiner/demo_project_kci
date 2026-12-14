@@ -35,8 +35,8 @@ boot_image_result_t boot_image_check(const uint8_t *image,
   if (get_u32(image + BOOT_IMAGE_MAGIC_OFFSET) != BOOT_IMAGE_MAGIC) {
     return BOOT_IMAGE_BAD_MAGIC;
   }
-  if (get_u16(image + BOOT_IMAGE_HEADER_VERSION_OFFSET) !=
-      BOOT_IMAGE_HEADER_VERSION) {
+  if (!boot_image_format_known(
+          get_u16(image + BOOT_IMAGE_HEADER_VERSION_OFFSET))) {
     return BOOT_IMAGE_BAD_HEADER_VERSION;
   }
   if (get_u16(image + BOOT_IMAGE_HEADER_SIZE_OFFSET) !=

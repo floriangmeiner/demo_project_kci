@@ -55,7 +55,8 @@ Run these from the repo root.
 | Task | Command |
 | ---- | ------- |
 | Build boot stage 1, boot stage 2 and the application, and sign boot stage 2 and the application | `make`; see [Signing](#signing) |
-| Sign with another version | `make APP_VERSION=n` or `make STAGE2_VERSION=n` |
+| Sign with another version than the Git tag's, for a test | `make APP_VERSION=n` or `make STAGE2_VERSION=n`; see [Image versions](#image-versions) |
+| Build a release: a clean tree on a `vX.Y.Z` tag | `make RELEASE=1`; see [Image versions](#image-versions) |
 | Build and flash the application | `make flash` |
 | Build and flash both bootloader stages | `make flash-boot`: once per board, and after a stage changes; see [Bootloader stages](#bootloader-stages) |
 | Show section sizes | `make size` |
@@ -367,9 +368,11 @@ header, the program, and the Ed25519 signature over both. The format is in
 - **The signer needs uv,** because it uses the `cryptography` package from
   the ground station's environment, as `make keys` does. Building the
   programs themselves still needs only the ARM compiler.
-- **The version** is 1 unless given: `make APP_VERSION=n` or `make
-  STAGE2_VERSION=n`. Changing it, or the key's path, signs again without
-  recompiling, through `build/<program>/sign_flags.txt`.
+- **The version and build ID come from Git,** through `mk/version.mk`: the
+  latest `vX.Y.Z` tag, the commit and the dirty flag. See [Image
+  versions](#image-versions). Changing any of them, or the key's path,
+  signs again without recompiling, through
+  `build/<program>/sign_flags.txt`.
 - **The script refuses what the bootloader would refuse,** so a bad build
   fails on the PC: a program too big for its region or too small for its two
   vectors, a stack pointer outside RAM, or a reset handler outside the
@@ -377,6 +380,120 @@ header, the program, and the Ed25519 signature over both. The format is in
 - **The `.hex` is made from the `.bin`** with `objcopy -I binary`, at the
   image's start address. Its start-address record points at the header; the
   J-Link ignores it.
+
+### Image versions
+
+Added Dec 14. Every signed image says which version it is and which commit
+it was built from. The version is what the version counter compares; the
+build ID is for traceability, so an image on a board can be traced back to
+its source.
+
+**The version comes from the latest `vX.Y.Z` tag,** packed into the
+header's 32-bit Version as `X << 24 | Y << 16 | Z` (8, 8 and 16 bits):
+
+| Tag | Version in the header | Shown as |
+| --- | --------------------- | -------- |
+| `v0.0.1` | `0x00000001` | `0.0.1` |
+| `v0.0.15` | `0x0000000F` | `0.0.15` |
+| `v1.2.3` | `0x01020003` | `1.2.3` |
+| `v255.255.65535`, the largest | `0xFFFFFFFF` | `255.255.65535` |
+
+So a later release always packs to a higher number, and the version counter
+works on it unchanged. Only tags of exactly that form count; others, such
+as `two_staged_bootloader`, are ignored. With no such tag the version is 0.
+
+**Builds between tags get the tag's version.** Boot stage 2 accepts a
+version equal to the counter, so every development build after `v0.1.0`
+runs on a board whose counter is at `0.1.0`. Which of two such builds runs
+is decided by what you flash or install, not by the version.
+
+**The build ID** is the commit hash and a dirty flag, in header format 2
+after the load address; see [The signed
+images](system_memory.md#the-signed-images). It's inside the signed part of
+the header, so it can't be changed without breaking the signature.
+
+- **Dirty** means `git status --porcelain` lists anything, untracked files
+  included. The makefiles build every `.c` file in a folder, so a file not
+  yet added to Git still ends up in the image. `build/` and `keys/` are
+  ignored by Git, so they don't count. `git describe --dirty` misses
+  untracked files, so `FW_VERSION` uses the same test.
+- **The commit** is the full 40-digit hash. Outside a Git checkout it's all
+  zeros and the version is 0.
+
+**Three kinds of build:**
+
+| Build | Version | Build ID | When it's refused |
+| ----- | ------- | -------- | ----------------- |
+| `make`, `make app`, `make flash` | The latest tag's | The commit, `-dirty` if the tree is | Never |
+| `make APP_VERSION=n` or `STAGE2_VERSION=n` | `n`, as written: `4` is `0.0.4`, `0x00010000` is `0.1.0` | The same | Never |
+| `make RELEASE=1` | The tag on `HEAD` | The commit, never dirty | Unless `HEAD` is exactly on a `vX.Y.Z` tag and the tree is clean, and with an `APP_VERSION` or `STAGE2_VERSION` |
+
+The override is for test builds that need a version of their own, such as
+the rollback test's `make APP_VERSION=4 APP_CONFIRM=0`. Without it, each
+such test would need a throwaway tag in a public history. `RELEASE=1`
+refuses it, so a release's version can only come from its tag. A refused
+release stops the build before anything compiles:
+
+```
+../mk/version.mk:25: *** RELEASE=1 refused: HEAD (f09515e) isn't on a vX.Y.Z tag; the tree is dirty: commit or remove what git status --porcelain lists, untracked files included.  Stop.
+```
+
+For now `RELEASE=1` only adds these checks. The rest of a release build,
+listed under [Planned](#planned), joins it later.
+
+**To release:** commit everything, tag the commit, and build:
+
+```bash
+git status --porcelain        # prints nothing
+git tag v0.1.0
+make RELEASE=1
+```
+
+**Where the version and build ID show:**
+
+| Where | Example |
+| ----- | ------- |
+| The signer's output, during the build | `version 0.0.1 (0x00000001), build f09515e-dirty` |
+| `tools/debug/slots.sh show`, for internal flash and both slots | Version `0.0.1`, Build `f09515e-dirty`; see [Reading `slots.sh show`](../tools/debug/slots_show.md) |
+| The application's log at start-up, in SystemView | `Image 0.0.1 f09515e-dirty` |
+| The application's `build_info_text`, through the J-Link | `mem8 <address> 1C`, with the address from `arm-none-eabi-nm build/app/kepler_demo_app.elf` |
+| SystemView's system description | `Kepler demo v0.0.1-16-gf09515e-dirty`, from `FW_VERSION` |
+
+The application reads its own header at `0x08040000` with
+`app/src/build_info.c`, which uses `boot/src/boot_build.c`. Images signed
+before Dec 14 are header format 1, without a build ID: boot stage 2 still
+accepts them, and they show Build `none`.
+
+**The version counter and tags.** The counter holds the highest version
+that has run, so it only goes up:
+
+- A new tag raises it when its first build runs, or for an update when
+  that's confirmed. After `v0.2.0` has run, builds from `v0.1.x` are refused.
+- A test build with a high override raises it the same way. If you then go
+  back to tag builds below it, they're refused: erase the counter with `make
+  counter-reset`.
+- `make counter-reset` resets the board afterwards, so the image in internal
+  flash raises the counter straight back to its own version. To put a lower
+  version on the board, erase the counter and load the image in one J-Link
+  session, so the old image never boots in between:
+
+  ```
+  connect
+  r
+  erase 0x08018000 0x0801FFFF
+  loadfile build/app/kepler_demo_app_signed.hex
+  r
+  g
+  ```
+
+  That's how the board moved from the old version 4 to `v0.0.1` on Dec 14.
+
+The plain numbers used before tags, 1 to 4, read as `0.0.1` to `0.0.4`.
+
+**Files:** `tools/boot/git_version.py` works out the version and build ID
+and does the release checks, with `ground_station/tests/test_git_version.py`.
+`mk/version.mk` runs it for `stage2/Makefile` and `app/Makefile`, and
+`mk/sign.mk` passes the result to `tools/boot/sign_image.py`.
 
 ## Host unit tests
 
@@ -832,5 +949,7 @@ the SEGGER tools, not ST's.
 ## Planned
 
 - **A release build:** `FW_DEBUG=0`, `FW_SYSVIEW=0` and higher optimization,
-  without the test key or debug paths.
+  without the test key or debug paths. `RELEASE=1` already refuses an
+  untagged or dirty build; these join it. See [Image
+  versions](#image-versions).
 - **A firmware build in CI** (Slice 3).

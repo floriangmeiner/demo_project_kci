@@ -6,31 +6,32 @@ the raw update metadata that the summary is worked out from. This page
 describes every field in all three. For the commands themselves, see
 [`slots.sh`](README.md#slotssh).
 
-An example, from the board on Dec 14, 2026, after `make APP_VERSION=4
-flash` put a new build of version 4 in internal flash:
+An example, from the board on Dec 14, 2026, after a development build of
+`v0.0.1` was flashed straight to internal flash, with the slots still
+holding images signed before the build ID was added:
 
 ```
 Board state
-  Running:           version 4, not from a slot (flashed straight to internal flash)
-  Version counter:   4, the lowest version boot stage 2 accepts
-  Good slot:         B (version 4), the fallback for a rollback or restore
+  Running:           version 0.0.1, not from a slot (flashed straight to internal flash)
+  Version counter:   0.0.1, the lowest version boot stage 2 accepts
+  Good slot:         none: nothing to roll back or restore to
   Pending:           nothing
   On trial:          nothing
   Boot stage 2 now:  checks and runs the image in internal flash as it is
-  If it's refused:   restores slot B (version 4)
+  If it's refused:   stops with the LEDs alternating: there is no good slot
 
 Images
-  Image           At          Version  Image size   Role
-  -----           --          -------  ----------   ----
-  Internal flash  0x08040000  4        134,236 B    running, not from a slot
-  QSPI Slot A     0x90000000  3        134,236 B
-  QSPI Slot B     0x90100000  4        134,236 B    good
+  Image           At          Version   Build          Image size   Role
+  -----           --          -------   -----          ----------   ----
+  Internal flash  0x08040000  0.0.1     f09515e-dirty  134,800 B    running, not from a slot
+  QSPI Slot A     0x90000000  0.0.3     none           134,236 B
+  QSPI Slot B     0x90100000  0.0.4     none           134,236 B
 
 Metadata records (raw)
   Record at   Sequence  Good  Pending  Trial
   ---------   --------  ----  -------  -----
-  0x90200000  3         B     none     none   <- current
-  0x90210000  2         A     none     B      (previous)
+  0x90200000  1         none  none     none   <- current
+  0x90210000  not valid
 ```
 
 Read the board state first. The other two parts are the detail behind it.
@@ -91,16 +92,19 @@ and from comparing the internal image with the slots.
 | Boot stage 2 now | What boot stage 2 does as soon as `show` lets the board run on |
 | If it's refused | Only when boot stage 2 installs nothing: what happens if the internal image fails its checks |
 
-A slot is named with the version its header gives, such as `B (version 4)`,
-or with `erased` or `no image` in the brackets if it holds no image.
+A slot is named with the version its header 1gives, such as `B (version
+0.0.4)`, or with `erased` or `no image` in the brackets if it holds no
+image. Versions read MAJOR.MINOR.PATCH, from the `vX.Y.Z` tag the image was
+built from; see [Image
+versions](../../documentation/build_system.md#image-versions).
 
 ### Running
 
 | Text | Meaning |
 | ---- | ------- |
-| `version 4, the image in slot B` | Internal flash holds the same image as slot B. The LEDs show red |
-| `version 4, the image in slot A` | The same, for slot A. The LEDs show green |
-| `version 4, not from a slot (flashed straight to internal flash)` | The image matches neither slot, as after `make flash`. Both LEDs are on |
+| `version 0.0.4, the image in slot B` | Internal flash holds the same image as slot B. The LEDs show red |
+| `version 0.0.4, the image in slot A` | The same, for slot A. The LEDs show green |
+| `version 0.0.4, not from a slot (flashed straight to internal flash)` | The image matches neither slot, as after `make flash`. Both LEDs are on |
 | `no valid image in internal flash` | Internal flash holds no signed image header |
 
 An image is in a slot when its header and its 64-byte signature are the
@@ -116,7 +120,7 @@ that.
 ### Version counter
 
 The highest version written to the version counter's records in internal
-flash sector 3, as `boot_counter_value()` works it out, or `0` when the
+flash sector 3, as `boot_counter_value()` works it out, or `0.0.0` when the
 sector is erased.
 
 Boot stage 2 refuses an image below the counter, in internal flash or in a
@@ -136,9 +140,9 @@ words:
 
 | Line | Text when set | Text when none |
 | ---- | ------------- | -------------- |
-| Good slot | `B (version 4), the fallback for a rollback or restore` | `none: nothing to roll back or restore to` |
-| Pending | `B (version 4), to be installed` | `nothing` |
-| On trial | `B (version 4), waiting for the application to confirm it` | `nothing` |
+| Good slot | `B (version 0.0.4), the fallback for a rollback or restore` | `none: nothing to roll back or restore to` |
+| Pending | `B (version 0.0.4), to be installed` | `nothing` |
+| On trial | `B (version 0.0.4), waiting for the application to confirm it` | `nothing` |
 
 The application confirms a trial 5 seconds after it starts, which turns the
 trial slot into the good slot. A reset sooner, including any `slots.sh`
@@ -152,8 +156,8 @@ decides it:
 
 | Text | When |
 | ---- | ---- |
-| `installs slot B (version 4) and puts it on trial` | A slot is pending |
-| `rolls back: installs slot A (version 3) over the unconfirmed slot B` | Nothing is pending, a slot is on trial, and a different slot is good |
+| `installs slot B (version 0.0.4) and puts it on trial` | A slot is pending |
+| `rolls back: installs slot A (version 0.0.3) over the unconfirmed slot B` | Nothing is pending, a slot is on trial, and a different slot is good |
 | `checks and runs the image in internal flash as it is` | Anything else, including no valid record |
 
 An install or a rollback still checks the slot's image first, version
@@ -170,7 +174,7 @@ older build:
 
 | Text | Meaning |
 | ---- | ------- |
-| `restores slot B (version 4)` | Boot stage 2 installs the good slot over internal flash and runs that. The LEDs then show the good slot's colour |
+| `restores slot B (version 0.0.4)` | Boot stage 2 installs the good slot over internal flash and runs that. The LEDs then show the good slot's colour |
 | `stops with the LEDs alternating: there is no good slot` | Nothing to restore: boot stage 2 stops |
 
 The board state doesn't check the internal image itself, so this line
@@ -191,7 +195,8 @@ One row per place an image can be:
 | ------ | ------- | ------------------- |
 | Image | `Internal flash`, where the application runs from, or `QSPI Slot A` or `QSPI Slot B`, where images wait to be installed | Fixed: the three places |
 | At | Where the image starts: its header | `APP_IMAGE`, `QSPI_SLOT_A` and `QSPI_SLOT_B` in `mk/layout.mk` |
-| Version | The version the image was signed as: `APP_VERSION` when it was built | Header bytes 12 to 15 |
+| Version | The version the image was signed as, as MAJOR.MINOR.PATCH: the latest `vX.Y.Z` tag when it was built, or `APP_VERSION` | Header bytes 12 to 15, packed as `X << 24 \| Y << 16 \| Z` |
+| Build | The commit it was built from, as a short hash, with `-dirty` if the tree had changes Git didn't have. `none` for an image signed before the build ID was added, header format 1 | Header bytes 20 to 43 |
 | Image size | The whole signed image: the 512-byte header, the program and the 64-byte signature | 512 + the program size in header bytes 8 to 11 + 64 |
 | Signature | Only with `--verify`: the public keys in `keys/` the signature is valid with | Checked on the PC; see below |
 | Role | What the image is doing | See below |
@@ -220,20 +225,20 @@ For a slot, a comma-separated list, empty when the slot has none of these:
 
 ### When there is no image
 
-The Version column reads one of these instead, and Image size and Role are
-empty:
+The Version column reads one of these instead, and Build, Image size and
+Role are empty:
 
 | Text | Meaning |
 | ---- | ------- |
-| `erased` | All 20 header bytes read `FF`: never written, or erased |
-| `no image` | The bytes aren't a signed image header: the first 4 aren't `KPLR`, the header format isn't 1, or the header size isn't 512 |
+| `erased` | All 44 header bytes read `FF`: never written, or erased |
+| `no image` | The bytes aren't a signed image header: the first 4 aren't `KPLR`, the header format isn't 1 or 2, or the header size isn't 512 |
 
 ### What the version doesn't tell you
 
-The version and size are only what the header says. Without `--verify`,
-nothing checks that the rest of the image matches: an image with a changed
-byte still shows its version. Boot stage 2 checks each image fully before
-it installs it.
+The version, build and size are only what the header says. Without
+`--verify`, nothing checks that the rest of the image matches: an image
+with a changed byte still shows its version. Boot stage 2 checks each image
+fully before it installs it.
 
 ### The Signature column
 

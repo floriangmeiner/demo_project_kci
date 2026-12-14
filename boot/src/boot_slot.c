@@ -21,8 +21,8 @@ bool boot_slot_signature_offset(const uint8_t header[BOOT_SLOT_HEADER_BYTES],
                                 uint32_t region_size, uint32_t *offset)
 {
   if (read_u32(&header[BOOT_IMAGE_MAGIC_OFFSET]) != BOOT_IMAGE_MAGIC ||
-      read_u16(&header[BOOT_IMAGE_HEADER_VERSION_OFFSET]) !=
-          BOOT_IMAGE_HEADER_VERSION ||
+      !boot_image_format_known(
+          read_u16(&header[BOOT_IMAGE_HEADER_VERSION_OFFSET])) ||
       read_u16(&header[BOOT_IMAGE_HEADER_SIZE_OFFSET]) !=
           BOOT_IMAGE_HEADER_SIZE) {
     return false;
