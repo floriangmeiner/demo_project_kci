@@ -99,3 +99,126 @@ def test_write_then_show(tmp_path, capsys):
         "0x210000   not valid",
         "Boot stage 2 uses: the record at 0x200000",
     ]
+
+
+def header(version=3, program_size=133904 - 576, magic=b"KPLR", fmt=1,
+           size=512, load=0x08040200):
+    return struct.pack("<4sHHIII", magic, fmt, size, program_size, version,
+                       load)
+
+
+def test_a_slot_header_matches_the_signing_script():
+    # The same fields, in the same order, as tools/boot/sign_image.py
+    sign_image = (ROOT / "tools" / "boot" / "sign_image.py").read_text()
+    assert 'struct.pack("<4sHHIII"' in sign_image
+    assert meta.HEADER_FIELDS == "<4sHHIII"
+    assert meta.HEADER_FIELDS_SIZE == 20
+
+
+def test_a_slot_header_gives_the_version_and_image_size():
+    assert meta.decode_header(header()) == {
+        "version": 3, "image_size": 133904, "load_address": 0x08040200}
+
+
+def test_an_erased_slot_says_so():
+    assert meta.decode_header(b"\xff" * 20) == "erased"
+
+
+@pytest.mark.parametrize("raw", [
+    header(magic=b"KPMD"), header(fmt=2), header(size=256), b"\x00" * 20,
+    header()[:19],
+])
+def test_anything_else_is_no_image(raw):
+    assert meta.decode_header(raw) == "no image"
+
+
+def test_slots_prints_a_table(tmp_path, capsys):
+    a = tmp_path / "a.bin"
+    b = tmp_path / "b.bin"
+    a.write_bytes(header(version=3))
+    b.write_bytes(b"\xff" * 20)
+    assert meta.main(["slots", str(a), str(b)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "Slot images in QSPI flash (headers only, signatures not checked)",
+        "Slot  At        Version  Image size   Load address",
+        "----  --        -------  ----------   ------------",
+        "A     0x000000  3        133,904 B    0x08040200",
+        "B     0x100000  erased",
+    ]
+
+
+def signed_image(key, version=3, program=b"\x11" * 300):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+    assert isinstance(key, Ed25519PrivateKey)
+    head = header(version=version, program_size=len(program)).ljust(
+        512, b"\x00")
+    return head + program + key.sign(head + program)
+
+
+def raw_public(key):
+    from cryptography.hazmat.primitives import serialization
+    return key.public_key().public_bytes(serialization.Encoding.Raw,
+                                         serialization.PublicFormat.Raw)
+
+
+@pytest.fixture
+def keys():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
+    return {"boot.pub": Ed25519PrivateKey.generate(),
+            "other.pub": Ed25519PrivateKey.generate()}
+
+
+def test_a_signature_names_the_key_it_is_valid_with(keys):
+    public = {name: raw_public(key) for name, key in keys.items()}
+    image = signed_image(keys["boot.pub"])
+    # A whole-slot dump: the image, then erased flash
+    assert meta.signed_by(image + b"\xff" * 1000, public) == ["boot.pub"]
+
+
+def test_a_changed_byte_is_valid_with_no_key(keys):
+    public = {name: raw_public(key) for name, key in keys.items()}
+    image = bytearray(signed_image(keys["boot.pub"]))
+    image[600] ^= 1
+    assert meta.signed_by(bytes(image), public) == []
+
+
+def test_a_cut_short_image_is_valid_with_no_key(keys):
+    public = {name: raw_public(key) for name, key in keys.items()}
+    image = signed_image(keys["boot.pub"])
+    assert meta.signed_by(image[:-1], public) == []
+
+
+def test_only_32_byte_pub_files_are_keys(tmp_path, keys):
+    (tmp_path / "boot.pub").write_bytes(raw_public(keys["boot.pub"]))
+    (tmp_path / "boot.seed").write_bytes(b"\x00" * 32)
+    (tmp_path / "short.pub").write_bytes(b"\x00" * 31)
+    assert list(meta.load_keys(tmp_path)) == ["boot.pub"]
+
+
+def test_slots_with_images_adds_the_signature_column(tmp_path, capsys,
+                                                     keys):
+    key_dir = tmp_path / "keys"
+    key_dir.mkdir()
+    (key_dir / "boot.pub").write_bytes(raw_public(keys["boot.pub"]))
+    good = signed_image(keys["boot.pub"], version=3)
+    bad = bytearray(signed_image(keys["boot.pub"], version=4))
+    bad[600] ^= 1
+    paths = {}
+    for name, data in [("a", good), ("b", bytes(bad))]:
+        paths[name] = tmp_path / f"{name}.bin"
+        paths[name].write_bytes(data + b"\xff" * 100)
+        paths[name + "_head"] = tmp_path / f"{name}_head.bin"
+        paths[name + "_head"].write_bytes(data[:20])
+    assert meta.main(["slots", "--keys", str(key_dir), "--images",
+                      str(paths["a"]), str(paths["b"]),
+                      str(paths["a_head"]), str(paths["b_head"])]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == ("Slot images in QSPI flash "
+                        "(signatures checked against keys/)")
+    assert lines[1].endswith("Load address  Signature")
+    assert lines[3].endswith("0x08040200    valid: boot.pub")
+    assert lines[4].endswith("0x08040200    not valid with any key in keys/")

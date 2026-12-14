@@ -11,7 +11,7 @@ build.
 | [`flash_boot.jlink`](flash_boot.jlink) | J-Link Commander (`JLinkExe`) | Programs boot stages 1 and 2, then starts from reset |
 | [`counter_reset.jlink`](counter_reset.jlink) | J-Link Commander, through `make counter-reset` | Erases the version counter in sector 3, then starts from reset |
 | [`boot_time.sh`](boot_time.sh) | J-Link Commander, through a script it writes | Measures the time from reset until boot stage 2 starts the application |
-| [`slots.sh`](slots.sh) | J-Link Commander, through scripts it writes | Loads images into the QSPI slots, and writes or shows the update metadata |
+| [`slots.sh`](slots.sh) | J-Link Commander, through scripts it writes | Loads images into the QSPI slots, writes the update metadata, and shows both; its output is described in [slots_show.md](slots_show.md) |
 | [`kepler_demo_ozone_setup.jdebug`](kepler_demo_ozone_setup.jdebug) | Ozone | The debugger project: chip, connection, program file and FreeRTOS awareness |
 
 SEGGER SystemView, for tracing and logging, needs no project file: its
@@ -170,7 +170,8 @@ Slice 7. Run it from the repo root:
 tools/debug/slots.sh load B                    # the built application
 tools/debug/slots.sh load A path/to/image.bin  # any signed image
 tools/debug/slots.sh meta --pending B          # --good, --pending, --trial
-tools/debug/slots.sh show                      # decode both records
+tools/debug/slots.sh show                      # slot versions and metadata
+tools/debug/slots.sh show --verify             # and check the signatures
 ```
 
 `load` takes `build/app/kepler_demo_app_signed.bin` by default. The
@@ -181,10 +182,54 @@ and erases copy 2, so boot stage 2 reads the new record whatever was there
 before. Each command resets the board and lets it run afterwards, so a
 pending slot is installed straight away.
 
+Every field of `show`'s output is described in [Reading `slots.sh
+show`](slots_show.md).
+
 `show` can't read QSPI right after a reset: the QSPI peripheral is off, and
 the J-Link reads the window as zeros. So it runs to boot stage 2's
 `boot_meta_load()`, puts the peripheral in memory-mapped mode, reads both
-copies before boot stage 2 changes them, and decodes them with `meta.py`.
+metadata records before boot stage 2 changes them, and decodes them with
+`meta.py`. It also reads the start of each slot's image header, so it shows
+which version each slot holds. For example, on Dec 14, 2026:
+
+```
+Slot images in QSPI flash (headers only, signatures not checked)
+Slot  At        Version  Image size   Load address
+----  --        -------  ----------   ------------
+A     0x000000  3        133,904 B    0x08040200
+B     0x100000  4        132,040 B    0x08040200
+
+Update metadata in QSPI flash
+Record at  Sequence  Good  Pending  Trial
+---------  --------  ----  -------  -----
+0x200000   12        A     none     none
+0x210000   11        A     none     B
+Boot stage 2 uses: the record at 0x200000
+```
+
+A slot shows "erased" when it holds nothing, and "no image" when its
+header isn't a signed image's. The version is only what the header says:
+the signature isn't checked, so a tampered image shows its version too.
+Boot stage 2 checks the signature before it installs anything.
+
+`show --verify` also checks each slot's signature, and names the public
+keys in `keys/` it's valid with. The image header doesn't say which key
+signed it, so trying each 32-byte `.pub` file is the only way to tell. It
+reads both whole slots, 1 MB each, in the same J-Link session, which takes
+about 13 seconds, and checks the signatures on the PC through `uv`, with the
+`cryptography` package. On Dec 14, 2026:
+
+```
+Slot images in QSPI flash (signatures checked against keys/)
+Slot  At        Version  Image size   Load address  Signature
+----  --        -------  ----------   ------------  ---------
+A     0x000000  3        133,904 B    0x08040200    valid: boot_test.pub
+B     0x100000  4        132,040 B    0x08040200    valid: boot_test.pub
+```
+
+A changed byte shows as "not valid with any key in keys/". It checks only
+the signature, not the version against the counter, so boot stage 2 can
+still refuse an image shown as valid.
 
 To install a new version, as tested on Dec 14, 2026:
 

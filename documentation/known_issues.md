@@ -219,3 +219,19 @@ could drift from it.
 The first `slots.sh show` ran into this and the zeros above at the same
 time. It saved 32 bytes of zeros, and the wrong length hid the fact that
 the zeros were wrong too.
+
+## J-Link Commander lets the core run when it disconnects
+
+- **Seen:** Dec 14, 2026
+- **Symptom:** A J-Link Commander script that leaves the core halted, for
+  example at a breakpoint, finds it running in the next script. Reads that
+  depended on the halted state fail: QSPI reads give "Could not read
+  memory", because boot stage 2 has run on and turned the peripheral off.
+- **Cause:** On `exit`, J-Link Commander disconnects and the core resumes.
+  `DHCSR` read `00030003` (halted) at the end of one script, and
+  `01010001` (running) at the start of the next, with no `g` in between.
+- **Workaround:** Do every read that needs the halted state in one script.
+  `tools/debug/slots.sh show --verify` reads both whole slots in the same
+  session as the metadata, rather than reading the sizes first and the
+  images in a second session.
+- **Status:** Won't fix. It's how J-Link Commander works.

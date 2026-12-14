@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Loads the QSPI update slots and the update metadata through the J-Link, and
-# shows the metadata. From the repo root:
+# shows both. From the repo root:
 #
 #   tools/debug/slots.sh load A|B [image]   # a signed image into a slot;
 #                                           # build/app/kepler_demo_app_signed.bin
@@ -8,11 +8,15 @@
 #   tools/debug/slots.sh meta --pending B   # write the metadata: --good,
 #                                           # --pending and --trial each take
 #                                           # A, B or none (the default)
-#   tools/debug/slots.sh show               # read both metadata copies
+#   tools/debug/slots.sh show               # each slot's image version, and
+#                                           # both metadata records
+#   tools/debug/slots.sh show --verify      # also check each slot's
+#                                           # signature against keys/*.pub
 #
-# Each command resets the board and lets it run afterwards, so boot stage 2 acts
-# on what was written. meta writes copy 1 and erases copy 2; see
-# tools/boot/meta.py. The addresses come from mk/layout.mk.
+# Each command resets the board and lets it run afterwards, so boot stage 2
+# acts on what was written. meta writes copy 1 and erases copy 2; see
+# tools/boot/meta.py. show reads only the slots' image headers, not their
+# signatures. The addresses come from mk/layout.mk.
 #
 # See tools/debug/README.md.
 set -uo pipefail
@@ -36,7 +40,9 @@ mkdir -p build/slots
 script=build/slots/slots.jlink
 
 # Runs the J-Link commands on stdin, between connecting and letting the
-# board run; prints the J-Link output only if it fails
+# board run; prints the J-Link output only if it fails. All of a command's
+# reads go in one call: J-Link Commander lets the core run when it
+# disconnects, so a second call would find boot stage 2 moved on.
 jlink() {
   { printf 'ExitOnError 1\ndevice STM32F746NG\nsi SWD\nspeed 4000\nconnect\nr\n'
     cat
@@ -90,8 +96,20 @@ EOF
     load=$(arm-none-eabi-nm "$elf" |
            awk '$3 == "boot_meta_load" { print $1 }')
     [[ -n $load ]] || { echo "boot_meta_load not found in $elf" >&2; exit 1; }
-    rm -f build/slots/copy1.bin build/slots/copy2.bin
-    # savebin takes the byte count in hex: 0x14 is one record
+    verify=0
+    case ${2:-} in
+      "") ;;
+      --verify) verify=1 ;;
+      *) usage ;;
+    esac
+    rm -f build/slots/copy1.bin build/slots/copy2.bin \
+      build/slots/slot_a.bin build/slots/slot_b.bin \
+      build/slots/image_a.bin build/slots/image_b.bin
+    # savebin takes the byte count in hex: 0x14 is one metadata record, and
+    # the image header's fields up to the load address. --verify reads both
+    # whole slots too, about 13 seconds; meta.py trims each image to the
+    # size its header gives.
+    whole=$(printf '%X' "$slot_size")
     jlink <<EOF
 SetBP $load
 g
@@ -100,7 +118,22 @@ ClrBP 1
 w4 A0001014 0F20256B
 savebin build/slots/copy1.bin $(hex "$meta_1") 14
 savebin build/slots/copy2.bin $(hex "$meta_2") 14
+savebin build/slots/slot_a.bin $(hex "$slot_a") 14
+savebin build/slots/slot_b.bin $(hex "$slot_b") 14
+$( (( verify )) &&
+   printf 'savebin build/slots/image_a.bin %s %s\n' "$(hex "$slot_a")" "$whole" &&
+   printf 'savebin build/slots/image_b.bin %s %s\n' "$(hex "$slot_b")" "$whole")
 EOF
+    if (( verify )); then
+      uv run --quiet --project ground_station python tools/boot/meta.py \
+        slots --at "$slot_a" "$slot_b" \
+        --images build/slots/image_a.bin build/slots/image_b.bin \
+        build/slots/slot_a.bin build/slots/slot_b.bin
+    else
+      python3 tools/boot/meta.py slots --at "$slot_a" "$slot_b" \
+        build/slots/slot_a.bin build/slots/slot_b.bin
+    fi
+    echo
     python3 tools/boot/meta.py show --at "$meta_1" "$meta_2" \
       build/slots/copy1.bin build/slots/copy2.bin
     ;;
