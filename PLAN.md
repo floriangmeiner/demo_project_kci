@@ -777,6 +777,28 @@ slice doesn't need QSPI. See [system_boot.md](documentation/system_boot.md).
       protection level 1, and test what each one stops, as a separate manual
       step. **Never use readout protection level 2: it is irreversible.**
 - [ ] Move `fault_record` to RAM that survives reset, and log the reset reason.
+- [ ] Add a watchdog, so a crashed or hung application resets on its own.
+      Added Dec 14: today the HardFault handler records the fault and then
+      loops forever, so a build that crashes before its update confirm
+      waits for a manual reset before boot stage 2 rolls it back.
+  - Start the independent watchdog (`IWDG`) in the application, and refresh
+    it from a low-priority task only while the other tasks show they're
+    alive, so a hung task resets the board too. Either enable it in the
+    CubeMX project or set its registers in a USER CODE block; the `.ioc`
+    is the user's choice.
+  - Leave the boot stages without it: it's off after reset unless the
+    hardware-watchdog option byte is set, which stays off, because an
+    install takes several seconds.
+  - Freeze it while the core is halted (`DBG_IWDG_STOP`), so debugging
+    doesn't reset the board.
+  - Make the HardFault handler reset the board after `fault_record` is
+    saved, and keep the loop only while a debugger is attached.
+  - Log a watchdog reset as the reset reason (`IWDGRSTF`), with the
+    `fault_record` item above.
+  - Test it with an update that faults before it confirms, such as an
+    `MPU_TEST` build loaded through a slot: the watchdog or the fault
+    handler resets the board, and boot stage 2 rolls it back with no
+    button press. That's the crash half of the A/B recovery demo.
 - [ ] Add an ISR-driven UART console with DMA on the virtual COM port. The data
       cache stays off, so DMA buffers need no cache maintenance; see
       [peripheral_ETH.md](documentation/peripheral_ETH.md#caches). Moved from
@@ -857,6 +879,28 @@ good one. Record a clip.
       itself. See [Security demos](#security-demos). Dec 14: run by hand
       with `slots.sh` and `APP_CONFIRM=0`; scripting it waits for the other
       boot demos.
+- [ ] Version images from Git, as its own step after the items above. Added
+      Dec 14:
+  - Tag releases with semantic versions (`v1.2.3`), and derive the header
+    version from the latest tag instead of `APP_VERSION`, packed as
+    `major << 24 | minor << 16 | patch` (8, 8 and 16 bits), so the numbers
+    still order and the version counter works unchanged. `v1.2.3` is
+    `0x01020003`. Builds between tags get the tag's version, which boot
+    stage 2 accepts because a version equal to the counter passes.
+  - Add the commit hash and a dirty flag to the signed header as a build ID,
+    for traceability: header format 2, with `sign_image.py`,
+    `boot/src/boot_image.c`, their tests and the vectors. Show it in
+    `slots.sh show`, and let the application read it.
+  - Refuse to sign a release build from an untagged commit or a dirty tree.
+    Dirty includes untracked files, with `git status --porcelain`, because
+    the makefiles build sources by wildcard, so a file not yet added to Git
+    still ends up in the image. `FW_VERSION`'s `git describe --dirty`
+    misses those, so switch it to the same check.
+  - Note in the threat model's [Version
+    counter](documentation/system_threat_model.md#10-version-counter) that
+    production should compare a separate small security counter, raised only
+    for security fixes, because each raise of an OTP counter uses OTP bits
+    for good. Not built for the demo.
 
 **Notes:**
 

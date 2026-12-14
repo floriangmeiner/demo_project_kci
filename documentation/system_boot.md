@@ -199,8 +199,14 @@ scheduler, the network stack and the heartbeat are up, and nothing has
 faulted. `app/src/update_confirm.c` then makes the trial slot the good
 slot, using the same QSPI driver and metadata code as boot stage 2. On a
 boot with nothing on trial it only reads the metadata, so the QSPI flash
-isn't erased at every boot. A reset before the confirm, from a crash, a
-fault or a button press, rolls the update back.
+isn't erased at every boot. Any reset before the confirm rolls the update
+back.
+
+There's no watchdog yet, so a build that crashes or hangs doesn't reset by
+itself: the HardFault handler records the fault and loops. Until the
+watchdog item in Slice 4 is done, it takes a reset or power cycle to roll
+such a build back. See
+[PLAN.md](../PLAN.md#slice-4-week-of-dec-14-signed-boot).
 
 The version counter isn't raised while a slot is on trial, so the previous
 image can still be restored. After the confirm, the next boot raises it to
@@ -231,6 +237,7 @@ On Dec 14, 2026, starting with version 2 good in slot B and the counter at
 | Version 4, built with `APP_CONFIRM=0`, pending in slot B | Installed it (action 1) | Version 4 ran, but didn't confirm; the counter stayed at 3 |
 | Reset after that | Rolled back (action 2) | Version 3 from slot A ran again, with nothing on trial |
 | Sector 5 erased with the J-Link | Restored the good slot (action 3) | Version 3 from slot A ran again |
+| Metadata cleared, then version 3 with one byte changed loaded into internal flash | Refused it (result 6, bad signature); no good slot, so no restore (action 0) | Stopped, with the LEDs alternating |
 
 An install of the 131,936-byte application took 7.0 s from reset to the
 jump, against 2.8 s for a normal boot: the image is checked twice, and the
