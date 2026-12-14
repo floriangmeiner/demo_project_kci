@@ -21,7 +21,8 @@ typedef struct {
   uint32_t version;       /* from the header; valid when result is OK or
                              TOO_OLD */
   uint32_t check_cycles;  /* CPU cycles the check took; 16 per µs at reset */
-  uint32_t min_version;   /* the version counter's value; boot stage 1 uses 0 */
+  uint32_t min_version;   /* the version counter's value; boot stage 1
+                             uses 0 */
   boot_counter_result_t counter;  /* boot stage 2 only: what happened to the
                                      counter after a good check */
   uint32_t program_size;  /* from the header; valid when result is OK */
@@ -29,12 +30,14 @@ typedef struct {
                              BOOT_INSTALL_NONE */
   uint32_t meta;          /* boot stage 2 only: boot_meta_result_t of the last
                              metadata load or store */
+  uint32_t action;        /* boot stage 2 only: boot_action_t of the last
+                             install, or BOOT_ACTION_NONE */
 } boot_report_t;
 
 /*
  * Checks the image at image_start against rules, fills report's result,
- * version, program_size and check_cycles, and returns the result. Uses the DWT cycle
- * counter, which it turns on if it isn't already.
+ * version, program_size and check_cycles, and returns the result. Uses the
+ * DWT cycle counter, which it turns on if it isn't already.
  */
 boot_image_result_t boot_check(uint32_t image_start,
                                const boot_image_rules_t *rules,

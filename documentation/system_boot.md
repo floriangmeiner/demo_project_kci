@@ -148,15 +148,33 @@ The application always runs from internal flash.
 5. If it resets without confirming, for example from a crash or a watchdog
    timeout, boot stage 2 restores the last good image from the other slot.
 
-Step 2 works since Dec 14, 2026, with images loaded into the slots through
-the J-Link by `tools/debug/slots.sh` until TFTP arrives. Steps 3 to 5 are
-still to come.
+Steps 2 to 5 work since Dec 14, 2026. Until TFTP arrives in Slice 7,
+`tools/debug/slots.sh` loads the images into the slots through the J-Link,
+and marks them pending.
+
+### What boot stage 2 does at each boot
+
+Boot stage 2 reads the [update metadata](system_memory.md#the-update-metadata)
+and follows the rules in `boot/src/boot_update.c`, which have host tests:
+
+1. **Install** a pending slot, and put it on trial.
+2. With nothing pending, **roll back** a trial the application never
+   confirmed: install the good slot over it. The trial image ran on the
+   previous boot, and the application would have cleared the trial if it
+   had confirmed.
+3. Check the image in internal flash. If it's refused, **restore** the good
+   slot.
+4. Start the application.
+
+A rollback or restore needs a good slot, one the application confirmed.
+Without one, boot stage 2 runs what internal flash holds, if it passes. The
+action taken is word 9 of `stage2_report`; see [Reading a failed
+boot](../tools/debug/README.md#reading-a-failed-boot).
 
 ### Installing an update
 
-Boot stage 2 reads the [update metadata](system_memory.md#the-update-metadata)
-at every boot. If a slot is pending, `boot_install()` in
-`boot/src/boot_install.c`:
+Each install, whether of a pending slot, a rollback or a restore, goes
+through `boot_install()` in `boot/src/boot_install.c`:
 
 1. Checks the image where it lies in QSPI, with the same rules as the
    running copy: signature, load address and the version counter. A refused
@@ -168,24 +186,56 @@ at every boot. If a slot is pending, `boot_install()` in
 4. Checks the copy where it will run, because QSPI could change between the
    two reads, and the copy itself could fail.
 
-Then boot stage 2 writes the metadata: nothing pending, and after a good install
-the slot is on trial. A refused image only loses its pending mark, and stage
-2 checks and starts the image already in internal flash, as on any boot.
+Then boot stage 2 writes the metadata, if it changed: after an install
+nothing is pending and, if it worked, the slot is on trial. After a
+rollback or restore nothing is on trial. A refused pending image only loses
+its pending mark, and boot stage 2 checks and starts the image already in
+internal flash, as on any boot.
+
+### The confirm step
+
+The application confirms an update once it has run for 5 seconds: the
+scheduler, the network stack and the heartbeat are up, and nothing has
+faulted. `app/src/update_confirm.c` then makes the trial slot the good
+slot, using the same QSPI driver and metadata code as boot stage 2. On a
+boot with nothing on trial it only reads the metadata, so the QSPI flash
+isn't erased at every boot. A reset before the confirm, from a crash, a
+fault or a button press, rolls the update back.
 
 The version counter isn't raised while a slot is on trial, so the previous
-image can still be restored. The confirm step will raise it.
+image can still be restored. After the confirm, the next boot raises it to
+the new version.
 
-What happens when it goes wrong, until the confirm and recovery step:
+`make APP_CONFIRM=0` builds an image that never confirms, for the recovery
+test.
+
+### What happens when it goes wrong
 
 | What fails | Result |
 | ---------- | ------ |
 | The slot's image is refused | The old image runs; `install` is 1 |
 | Power is cut during the erase or the copy | The update is still pending, and the next boot installs it again |
-| Erasing, programming or the copy's check fails | No good image in internal flash, and boot stage 2 stops; restoring the good slot comes with the recovery step |
+| Erasing, programming or the copy's check fails | Internal flash holds no good image, so boot stage 2 restores the good slot |
+| The new application never confirms | The next boot rolls back to the good slot |
+| The image in internal flash is damaged | Boot stage 2 restores the good slot |
+| The good slot's image is refused too | Boot stage 2 runs what internal flash holds, if it passes, or stops |
+
+### Tested on the board
+
+On Dec 14, 2026, starting with version 2 good in slot B and the counter at
+2:
+
+| Test | What boot stage 2 did | Result |
+| ---- | --------------------- | ------ |
+| Version 3 pending in slot A | Installed it (action 1) | Version 3 ran and confirmed after 5 s: good A. The next boot raised the counter to 3 |
+| Version 4, built with `APP_CONFIRM=0`, pending in slot B | Installed it (action 1) | Version 4 ran, but didn't confirm; the counter stayed at 3 |
+| Reset after that | Rolled back (action 2) | Version 3 from slot A ran again, with nothing on trial |
+| Sector 5 erased with the J-Link | Restored the good slot (action 3) | Version 3 from slot A ran again |
 
 An install of the 131,936-byte application took 7.0 s from reset to the
-jump on Dec 14, 2026, against 2.8 s for a normal boot: the image is checked
-twice, and the erase and copy take the rest.
+jump, against 2.8 s for a normal boot: the image is checked twice, and the
+erase and copy take the rest. A rollback or restore is the same install,
+so it should take about as long; that wasn't timed.
 
 ## Boot state LEDs
 

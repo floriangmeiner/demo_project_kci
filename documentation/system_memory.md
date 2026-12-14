@@ -193,10 +193,10 @@ is what erased flash reads as.
   boot stage 2 boots the image already in internal flash.
 - **Trust:** the metadata only says where to look. Whatever it says, boot stage
   2 checks the image's signature and version before running it.
-- **Used by:** boot stage 2 installs the pending slot and marks it on trial
-  (since Dec 14, 2026; see [Installing an
-  update](system_boot.md#installing-an-update)). The good slot and the
-  confirm step come next.
+- **Used by:** boot stage 2, which installs the pending slot and puts it on
+  trial, and rolls back or restores from the good slot. The application
+  confirms a trial, which makes it the good slot. Both since Dec 14, 2026;
+  see [Updates and recovery](system_boot.md#updates-and-recovery).
 - **Tools:** `tools/boot/meta.py` writes and decodes records on the PC, and
   `tools/debug/slots.sh` loads them, and the slot images, through the
   J-Link. See [tools/debug/README.md](../tools/debug/README.md#slotssh).

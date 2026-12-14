@@ -67,6 +67,8 @@ Run these from the repo root.
 | Flash the CAN smoke test | `make flash CAN_SMOKE=1`; see [Smoke test](peripheral_CAN.md#smoke-test) |
 | Flash the read-only ATECC608 probe | `make flash ATECC_PROBE=1`; see [ATECC608 wiring](../PLAN.md#atecc608-wiring) |
 | Build without the software test identity key | `make LINK_TEST_KEY=0`; see [Link keys](#link-keys) |
+| Build an application that never confirms an update | `make APP_CONFIRM=0`; see [The confirm step](system_boot.md#the-confirm-step) |
+| Load a slot or the update metadata | `tools/debug/slots.sh`; see [`slots.sh`](../tools/debug/README.md#slotssh) |
 | Debug | Open `tools/debug/kepler_demo_ozone_setup.jdebug` in Ozone |
 | Trace | Start SystemView; see [tracing_systemview.md](tracing_systemview.md) |
 | Check the tools | `tools/embedded_dev_tooling/toolchain.sh verify stm32` |
@@ -306,12 +308,20 @@ erases it with `tools/debug/counter_reset.jlink`, which a board needs once
 before boot stage 2 first uses the counter, and which undoes a rollback test.
 `make APP_VERSION=n flash` signs and flashes the application as version n.
 
-**Boot stage 2 installs pending updates.** It reads the update metadata in QSPI
-(`boot/src/boot_meta_flash.c`), and if a slot is pending,
+**Boot stage 2 installs updates and recovers.** It reads the update
+metadata in QSPI (`boot/src/boot_meta_flash.c`), and `boot/src/boot_update.c`
+decides what to install: a pending slot, or the good slot to roll back an
+unconfirmed trial or to restore a refused internal copy.
 `boot/src/boot_install.c` checks the slot's image, copies it into internal
-flash with `boot/src/boot_flash_hw.c` and checks the copy. The counter
-code writes sector 3 through the same `boot_flash_hw.c`. See [Installing an
-update](system_boot.md#installing-an-update).
+flash with `boot/src/boot_flash_hw.c` and checks the copy. The counter code
+writes sector 3 through the same `boot_flash_hw.c`. See [Updates and
+recovery](system_boot.md#updates-and-recovery).
+
+**The application confirms updates** with `app/src/update_confirm.c`, so
+`app/Makefile` also builds four files from `boot/`: the QSPI driver, the
+metadata code and the update rules, with the QSPI addresses from
+`mk/layout.mk`. `make APP_CONFIRM=0` builds an application that never
+confirms, for the recovery test.
 
 **The boot public key** is built into both stages from `keys/`:
 `tools/keys/gen_boot_key_header.py` writes `build/<stage>/gen/boot_key.h`
@@ -628,6 +638,14 @@ needs the next. A small application needs only sector 5 and the whole
 application region sectors 5 to 7. No range in the application region can
 reach the stages or the counter, and empty ranges or ranges past the flash
 are refused.
+
+`tests/unit/test_boot_update.c` (21 tests) checks the update rules: a
+pending slot is installed before anything else, an unconfirmed trial rolls
+back to the good slot but never to itself, and nothing is rolled back or
+restored without a good slot. Each action changes the metadata as
+documented, and reports a write only when something changed. A confirm
+makes the trial slot good. Two tests follow a whole update boot by boot,
+one that confirms and one that is rolled back.
 
 `ground_station/tests/test_meta_tool.py` (35 tests) checks
 `tools/boot/meta.py` against the C record: the same bytes at the same

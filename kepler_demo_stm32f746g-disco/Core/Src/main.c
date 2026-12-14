@@ -35,6 +35,7 @@
 #include "atecc_probe.h" /* ATECC_PROBE=1 builds the ATECC608 probe */
 #include "link.h"       /* UDP link to the ground station */
 #include "canopen_master.h" /* CANopen master for the I/O module */
+#include "update_confirm.h" /* confirms an update after it has run a while */
 #endif
 /* USER CODE END Includes */
 
@@ -558,6 +559,12 @@ void StartDefaultTask(void *argument)
   /* Runs every 50 ms. Toggling every 10th pass gives 1 Hz; every pass,
    * 10 Hz. */
   uint32_t pass = 0u;
+#ifdef FW_SYSVIEW
+  /* The update confirm step, once this loop has run for
+   * UPDATE_CONFIRM_AFTER_MS: until then, a reset makes boot stage 2 roll an
+   * update back. See app/inc/update_confirm.h. */
+  const uint32_t confirm_pass = UPDATE_CONFIRM_AFTER_MS / 50u;
+#endif
   for(;;)
   {
 #ifdef FW_SYSVIEW
@@ -574,6 +581,17 @@ void StartDefaultTask(void *argument)
     {
       /* Plot the heap every 500 ms, log a status line every 10 s */
       trace_periodic();
+    }
+#endif
+#ifdef FW_SYSVIEW
+    if (pass == confirm_pass)
+    {
+      (void)update_confirm();
+#if FW_SYSVIEW
+      LOG("Update confirm: result %u, good slot %u",
+          (unsigned)update_confirm_report.result,
+          (unsigned)update_confirm_report.good_slot);
+#endif
     }
 #endif
     pass++;

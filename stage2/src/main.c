@@ -2,13 +2,14 @@
  * stage2/src/main.c: boot stage 2, the main bootloader, started by boot
  * stage 1.
  *
- * It reads the update metadata from QSPI flash. If an update is pending, it
- * installs it from its slot into internal flash and marks it on trial (see
- * boot_install.h). Then it checks the application image in internal flash
- * against the boot public key and the version counter, and starts it; see
- * documentation/system_boot.md. Both LEDs flash together while it runs. On
- * a failed check it stops here, with the LEDs flashing alternately and the
- * reason in stage2_report.
+ * It reads the update metadata from QSPI flash and follows the update rules
+ * in boot_update.h: it installs a pending update and puts it on trial, rolls
+ * back a trial the application never confirmed, and restores the good slot
+ * if the image in internal flash is refused. Each install is checked in its
+ * slot and again in internal flash (boot_install.h). Then it starts the
+ * application; see documentation/system_boot.md. Both LEDs flash together
+ * while it runs. With no image to run it stops here, with the LEDs flashing
+ * alternately and the reason in stage2_report.
  *
  * For a demo it can stay after a good check, still flashing: for
  * BOOT_HOLD_MS milliseconds (a build flag, 0 by default), and for as long
@@ -29,6 +30,7 @@
 #include "boot_leds.h"
 #include "boot_meta.h"
 #include "boot_qspi.h"
+#include "boot_update.h"
 #if QSPI_TEST
 #include "qspi_test.h"
 #endif
@@ -57,32 +59,30 @@ static uint32_t slot_offset(uint8_t slot)
 }
 
 /*
- * Installs a pending update, if there is one, and records the outcome in
- * the metadata: the update is no longer pending, and a good install is on
- * trial. Returns true if internal flash now holds the checked new image.
+ * Installs the image in slot for action, records the outcome in the
+ * metadata, and writes the metadata if it changed. Returns true if internal
+ * flash now holds the slot's checked image.
  */
-static bool install_pending(boot_meta_t *meta, const boot_image_rules_t *app)
+static bool install(boot_action_t action, uint8_t slot, boot_meta_t *meta,
+                    const boot_image_rules_t *app)
 {
-  uint8_t slot = meta->pending_slot;
-  if (slot == BOOT_SLOT_NONE) {
-    return false;
-  }
+  stage2_report.action = action;
   boot_install_result_t result =
       boot_install(slot_offset(slot), app, &stage2_report);
   stage2_report.install = result;
 
-  meta->pending_slot = BOOT_SLOT_NONE;
-  if (result == BOOT_INSTALL_OK) {
-    meta->trial_slot = slot;
+  bool installed = result == BOOT_INSTALL_OK;
+  if (boot_update_record(meta, action, slot, installed)) {
+    stage2_report.meta = boot_meta_store(meta);
   }
-  stage2_report.meta = boot_meta_store(meta);
-  return result == BOOT_INSTALL_OK;
+  return installed;
 }
 
 int main(void)
 {
   boot_leds_start(BOOT_LEDS_TOGETHER);
   stage2_report.install = BOOT_INSTALL_NONE;
+  stage2_report.action = BOOT_ACTION_NONE;
   qspi_init(QSPI_PRESCALER);
 
 #if QSPI_TEST
@@ -102,15 +102,27 @@ int main(void)
   };
   stage2_report.min_version = app.min_version;
 
-  /* A failed QSPI read leaves meta at the default: nothing pending */
-  bool good = install_pending(&meta, &app);
+  /* A failed QSPI read leaves meta at the default: no slot in use, so
+   * internal flash runs as it is */
+  bool good = false;
+  uint8_t slot;
+  boot_action_t action = boot_update_first(&meta, &slot);
+  if (action != BOOT_ACTION_NONE) {
+    good = install(action, slot, &meta, &app);
+  }
   if (!good) {
     good = boot_check(APP_IMAGE, &app, &stage2_report) == BOOT_IMAGE_OK;
+  }
+  if (!good) {
+    slot = boot_update_restore_slot(&meta);
+    if (slot != BOOT_SLOT_NONE) {
+      good = install(BOOT_ACTION_RESTORE, slot, &meta, &app);
+    }
   }
 
   if (good) {
     /* Not while an image is on trial, so the previous image can still be
-     * restored; the application's confirm step lets it go up (Slice 6).
+     * restored; once the application confirms, the next boot raises it.
      * Nor if the metadata couldn't be read, which might hide a trial. A
      * failed write still starts the application, which passed every
      * check; the counter just stays lower. */

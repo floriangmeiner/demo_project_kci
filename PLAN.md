@@ -837,9 +837,16 @@ good one. Record a clip.
       4: version 2 from slot B was installed and put on trial, and a slot image
       with one byte changed was refused, leaving the running copy. See
       [Installing an update](documentation/system_boot.md#installing-an-update).
-- [ ] Add the confirm step: a new application must confirm itself as good, or
+- [x] Add the confirm step: a new application must confirm itself as good, or
       the bootloader restores the last good image from the other slot at the
-      next reset.
+      next reset. Done Dec 14: the application confirms after 5 seconds of
+      running, and boot stage 2 rolls back an unconfirmed trial and restores
+      the good slot over a refused internal copy, with the rules in
+      `boot/src/boot_update.c` and 21 host tests. On the board, version 3
+      confirmed and raised the counter, version 4 built with
+      `APP_CONFIRM=0` was rolled back to version 3, and an erased sector 5
+      was restored. See [Updates and
+      recovery](documentation/system_boot.md#updates-and-recovery).
 - [ ] Pass the booted slot from the bootloader to the application, which then
       shows green solid for A and red solid for B. See [Boot state
       LEDs](documentation/system_boot.md#boot-state-leds).
@@ -847,7 +854,9 @@ good one. Record a clip.
       Dec 14 with `tools/debug/slots.sh`, which also writes and shows the
       metadata. See [`slots.sh`](tools/debug/README.md#slotssh).
 - [ ] Add the A/B recovery demo as a test: a signed image that never confirms
-      itself. See [Security demos](#security-demos).
+      itself. See [Security demos](#security-demos). Dec 14: run by hand
+      with `slots.sh` and `APP_CONFIRM=0`; scripting it waits for the other
+      boot demos.
 
 **Notes:**
 

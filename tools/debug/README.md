@@ -131,7 +131,7 @@ A stage that refuses an image stops in a loop, with the reason in
 `stage1_report` or `stage2_report`. Find the address with
 `arm-none-eabi-nm build/stage2/kepler_demo_stage2.elf | grep report`, then
 in J-Link Commander, after `connect` and `h`, read it with `mem32 <address>
-8`. The eight words are:
+9`. The nine words are:
 
 | Word | Holds |
 | ---- | ----- |
@@ -143,9 +143,11 @@ in J-Link Commander, after `connect` and `h`, read it with `mem32 <address>
 | 6 | The program's size from the header, when the result is OK |
 | 7 | Boot stage 2 only: the install, a `boot_install_result_t` in `boot/inc/boot_install.h`. 0 is OK, 1 a refused slot image, `FF` no install |
 | 8 | Boot stage 2 only: the last metadata load or store, a `boot_meta_result_t` in `boot/inc/boot_meta.h`. 0 is OK |
+| 9 | Boot stage 2 only: the last install's action, a `boot_action_t` in `boot/inc/boot_update.h`. 0 none, 1 a pending slot, 2 a rollback, 3 a restore |
 
 After an install, words 1 to 6 describe the check of the installed copy,
-or of the slot's image if that was refused.
+or of the slot's image if that was refused. If a pending install fails and
+the good slot is then restored, words 7 and 9 describe the restore.
 
 The version counter itself is in sector 3: `mem32 08018000 4` shows the
 first records, each a version inverted, so `FFFFFFFE` is version 1 and
@@ -168,7 +170,7 @@ Slice 7. Run it from the repo root:
 tools/debug/slots.sh load B                    # the built application
 tools/debug/slots.sh load A path/to/image.bin  # any signed image
 tools/debug/slots.sh meta --pending B          # --good, --pending, --trial
-tools/debug/slots.sh show                      # decode both copies
+tools/debug/slots.sh show                      # decode both records
 ```
 
 `load` takes `build/app/kepler_demo_app_signed.bin` by default. The
@@ -193,9 +195,36 @@ tools/debug/slots.sh meta --pending B
 tools/debug/slots.sh show
 ```
 
-`show` then gave copy 2 with nothing pending and slot B on trial, and
-`mem32 08040000 4` showed version 2 in internal flash. A slot image with
-one byte changed was refused with `install` 1, and the running copy kept.
+`show` then gave the newer record with nothing pending and slot B on
+trial, and `mem32 08040000 4` showed version 2 in internal flash. A slot
+image with one byte changed was refused with `install` 1, and the running
+copy kept.
+
+Since the confirm step, a new version on trial has 5 seconds to confirm
+itself. Every `slots.sh` command resets the board, so wait that long after
+an install before the next one, or boot stage 2 rolls the update back.
+
+To see the confirm, read `update_confirm_report` in the application, with
+`mem32 <address> 4` and the address from `arm-none-eabi-nm
+build/app/kepler_demo_app.elf | grep update_confirm_report`. The four words
+are the result (`update_confirm_result_t` in `app/inc/update_confirm.h`: 1
+confirmed, 2 nothing on trial, 5 built with `APP_CONFIRM=0`), the good slot
+after the call, the trial slot before it, and the last `boot_meta_result_t`.
+
+To test a rollback, as on Dec 14, 2026, with version 3 good in slot A:
+
+```bash
+make APP_VERSION=4 APP_CONFIRM=0 app
+tools/debug/slots.sh load B
+tools/debug/slots.sh meta --good A --pending B   # installs version 4
+sleep 10                                          # it doesn't confirm
+tools/debug/slots.sh show                         # resets: rolls back to A
+```
+
+The `show` after the `sleep` still shows slot B on trial, because it reads
+the records before boot stage 2 acts. The rollback happens on that same
+boot, and the next `show` gives good A with nothing on trial. Rebuild with
+`make app` afterwards, or the next image won't confirm.
 
 ## The QSPI flash self-test
 

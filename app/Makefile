@@ -14,6 +14,9 @@
 #   CAN_SMOKE=1    run the CAN smoke test in canOpenTask; it never returns.
 #                  0, the default, builds none. See app/inc/can_smoke.h
 #   APP_VERSION=n  the version in the signed image's header; 1 by default
+#   APP_CONFIRM=0  build an image that never confirms itself after an
+#                  update, so boot stage 2 rolls it back. 1, the default,
+#                  confirms. See app/inc/update_confirm.h
 #   LINK_TEST_KEY=0  build without the STM32's software test identity key,
 #                  so it can't complete a link handshake. 1, the default
 #                  until Slice 8, builds it in from keys/. See
@@ -99,8 +102,14 @@ $(shell mkdir -p $(GEN) && \
 
 APP_C := $(wildcard $(ROOT)/app/src/*.c)
 
-SRCS     := $(CUBE_C) $(APP_C) $(MONO_SRC) $(SEGGER_SRC) $(CUBE_ASM)
-INCLUDES := $(CUBE_INC) -I$(ROOT)/app/inc -I$(GEN) $(MONO_INC) $(SEGGER_INC)
+# Shared with the boot stages, for the confirm step (app/src/update_confirm.c):
+# the QSPI driver, the update metadata and the update rules
+BOOT_C := $(addprefix $(ROOT)/boot/src/,boot_qspi.c boot_meta.c \
+            boot_meta_flash.c boot_update.c)
+
+SRCS     := $(CUBE_C) $(APP_C) $(BOOT_C) $(MONO_SRC) $(SEGGER_SRC) $(CUBE_ASM)
+INCLUDES := $(CUBE_INC) -I$(ROOT)/app/inc -I$(ROOT)/boot/inc -I$(GEN) \
+            $(MONO_INC) $(SEGGER_INC)
 
 # Defines for every file, CubeMX's included: FreeRTOSConfig.h, main.c and
 # stm32f7xx_it.c only hook SystemView in when FW_SYSVIEW is 1.
@@ -127,6 +136,14 @@ FW_DEFS   += -DCAN_SMOKE=$(CAN_SMOKE)
 # into the ATECC608B, and off in the release build
 LINK_TEST_KEY ?= 1
 FW_DEFS       += -DLINK_TEST_KEY=$(LINK_TEST_KEY)
+
+# The confirm step: APP_CONFIRM=0 builds an image that never confirms itself,
+# so boot stage 2 rolls it back at the next reset. For the recovery test.
+APP_CONFIRM ?= 1
+FW_DEFS     += -DAPP_CONFIRM=$(APP_CONFIRM)
+
+# The QSPI slot and metadata addresses, for the boot/ code
+FW_DEFS += $(LAYOUT_DEFS)
 
 include $(ROOT)/mk/common.mk
 
@@ -155,6 +172,7 @@ $(OBJDIR)/app/src/identity.c.o: $(GEN)/link_keys.h
 # Stricter warnings for our own code only. The HAL, lwIP and SEGGER code
 # produce many -Wextra warnings that ours would get lost among.
 $(OBJDIR)/app/%: FW_WARN := -Wextra
+$(OBJDIR)/boot/%: FW_WARN := -Wextra
 
 .DEFAULT_GOAL := firmware
 .PHONY: firmware
