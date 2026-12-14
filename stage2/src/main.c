@@ -3,27 +3,45 @@
  *
  * It checks the signed application image against the boot public key and
  * the version counter, raises the counter to the image's version, and
- * starts it; see documentation/system_boot.md. The LEDs and the demo hold
- * come with their own items; for now a failed check stops here, with the
- * reason in stage2_report.
+ * starts it; see documentation/system_boot.md. Both LEDs flash together
+ * while it runs. On a failed check it stops here, with the LEDs flashing
+ * alternately and the reason in stage2_report.
  *
- * Runs on the 16 MHz internal oscillator that reset leaves on, with no
- * interrupts, so there is nothing to undo before the jump.
+ * For a demo it can stay after a good check, still flashing: for
+ * BOOT_HOLD_MS milliseconds (a build flag, 0 by default), and for as long
+ * as the blue button B1 is held. The image is checked first either way.
+ *
+ * Runs on the 16 MHz internal oscillator that reset leaves on. Its only
+ * interrupt is the LEDs' SysTick, stopped before the jump.
  */
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "boot_check.h"
 #include "boot_counter.h"
 #include "boot_jump.h"
 #include "boot_key.h"
+#include "boot_leds.h"
+
+#ifndef BOOT_HOLD_MS
+#define BOOT_HOLD_MS 0u
+#endif
 
 /* Read it with a debugger: after a failed boot, or at the jump, where
  * tools/debug/boot_time.sh stops. result is a boot_image_result_t, see
  * boot_image.h. The application's startup code reuses this RAM. */
 __attribute__((used)) boot_report_t stage2_report;
 
+/* A function, so BOOT_HOLD_MS of 0 doesn't make the comparison a constant */
+static bool hold_running(uint32_t start, uint32_t hold_ms)
+{
+  return boot_leds_ms() - start < hold_ms;
+}
+
 int main(void)
 {
+  boot_leds_start(BOOT_LEDS_TOGETHER);
+
   boot_image_rules_t app = {
     .region_size = APP_REGION,
     .load_address = APP_ORIGIN,
@@ -38,9 +56,17 @@ int main(void)
      * itself. A failed write still starts the application, which passed
      * every check; the counter just stays lower. */
     stage2_report.counter = boot_counter_raise(stage2_report.version);
+
+    /* The demo hold, after the check */
+    uint32_t hold_start = boot_leds_ms();
+    while (hold_running(hold_start, BOOT_HOLD_MS) || boot_button_held()) {
+    }
+
+    boot_leds_stop();
     boot_jump(APP_ORIGIN);
   }
 
+  boot_leds_set(BOOT_LEDS_ALTERNATE);
   for (;;) {
   }
 }

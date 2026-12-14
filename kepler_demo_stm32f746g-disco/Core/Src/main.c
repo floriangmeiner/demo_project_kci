@@ -162,7 +162,11 @@ int main(void)
   MX_USART1_UART_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
-
+  /* Boot state LEDs: green on while the application runs from slot A.
+   * Every image shows slot A until the bootloader passes on the slot
+   * (Slice 6). See documentation/system_boot.md#boot-state-leds. */
+  HAL_GPIO_WritePin(EXT_LD_RD_GPIO_Port, EXT_LD_RD_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(EXT_LD_GN_GPIO_Port, EXT_LD_GN_Pin, GPIO_PIN_SET);
   /* USER CODE END 2 */
 
   /* Init scheduler */
