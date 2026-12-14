@@ -149,12 +149,12 @@ The application always runs from internal flash.
 ## Boot state LEDs
 
 The red and green LEDs show where the boot is and which slot is running, so
-the result of an update can be seen on video without a debugger. RTT logs
-print the version as well. Decided Dec 3, 2026.
+the result of an update can be seen on video without a debugger. Decided Dec
+3, 2026.
 
 The LEDs are on `PI3` (D7, red) and `PI2` (D8, green), each through a series
-resistor. See [Pin assignments](../PLAN.md#pin-assignments). They're set in
-the CubeMX project, but not wired yet. They show only the boot state; the
+resistor. See [Pin assignments](../PLAN.md#pin-assignments). They're set in the
+CubeMX project, and wired since Dec 13, 2026. They show only the boot state; the
 link's inputs and outputs are on the CAN module.
 
 | State | Red | Green | Driven by |
@@ -179,6 +179,30 @@ link's inputs and outputs are on the CAN module.
   is the only sign the application is still running.
 - **Both off** means the boot stopped before either the bootloader or the
   application set them, for example in a fault before the LEDs were set up.
+
+**How it's built** (Dec 13, 2026). `boot/src/boot_leds.c`, shared by both
+stages, drives the pins with plain register writes and flashes them from a
+1 ms SysTick interrupt: 250 ms on, 250 ms off. The interrupt keeps them
+flashing during stage 2's 2.8 s signature check, which a polling loop
+couldn't.
+
+- Stage 1 leaves the LEDs off on a good boot, and flashes them alternately
+  on an error. Its own check takes about 0.5 s, so both LEDs stay off for
+  that long after reset.
+- Stage 2 flashes them together from its first line, through the check and
+  any hold, then stops SysTick and turns them off before the jump. On an
+  error it flashes them alternately.
+- The hold runs after the check: `make BOOT_HOLD_MS=3000 flash-boot` adds
+  3 s, and B1 adds as long as it's held. Holding B1 from reset keeps the
+  board in stage 2 until it's released.
+- The application turns green on and red off in `main()`, right after
+  CubeMX's GPIO setup.
+
+Checked on the board, first by reading `GPIOI_ODR` with the J-Link: both
+off in stage 1, both on together in stage 2, green alone in the
+application, and red and green alternating with a tampered application.
+Then with the LEDs wired: both flash, then green stays on, and holding B1
+at reset keeps them flashing until it's let go.
 
 Expected results in the boot demos, starting with v1 in slot A:
 

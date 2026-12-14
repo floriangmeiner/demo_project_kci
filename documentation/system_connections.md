@@ -133,8 +133,8 @@ the 32.768 kHz crystal (NX3215SA). See
 | `.ioc` signal | Path, MCU outward | Branches |
 | ------------- | ----------------- | -------- |
 | LD1 (`GPIO_Output`) | (U5B.D14 PI1 ARD_D13) -> SB8 -> R59 510 Ω -> (LD1.1 A) -> LD1.2 -> GND | (CN7.6 SCK/D13) |
-| EXT_LD_GN (`GPIO_Output`) | (U5B.C14 PI2 ARD_D8) -> (CN7.1 D8) -> green LED, not wired yet | None |
-| EXT_LD_RD (`GPIO_Output`) | (U5B.C13 PI3 ARD_D7) -> (CN4.8 D7) -> red LED, not wired yet | None |
+| EXT_LD_GN (`GPIO_Output`) | (U5B.C14 PI2 ARD_D8) -> (CN7.1 D8) -> series resistor -> green LED -> GND | None |
+| EXT_LD_RD (`GPIO_Output`) | (U5B.C13 PI3 ARD_D7) -> (CN4.8 D7) -> series resistor -> red LED -> GND | None |
 | B1_USER (`GPIO_Input`) | (U5B.F3 PI11 B_USER) -> SB6 -> R18 10 kΩ -> (B1.3) -> B1.4 -> VDD | After SB6: C10 100 nF to GND; at B1.3: R19 10 kΩ to GND |
 
 B1's pins 2 and 3 are joined, and so are pins 1 and 4. See

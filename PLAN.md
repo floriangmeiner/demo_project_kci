@@ -740,13 +740,17 @@ need QSPI. See [system_boot.md](documentation/system_boot.md).
       `boot/src/boot_image.c`, with 25 tests in `test_boot_image.c`. The
       stages call it once the signing script exists; see [Boot
       tests](documentation/build_system.md#boot-tests).
-- [ ] Write stage 1: check the stage 2 image and jump to it, or stop and show
+- [x] Write stage 1: check the stage 2 image and jump to it, or stop and show
       the error LEDs. Keep it small, with no MPU setup beyond what the jump
-      needs.
+      needs. Done Dec 13: on the board it starts a signed stage 2, and a
+      refused image leaves the LEDs alternating with the reason in
+      `stage1_report`.
 - [ ] Write stage 2: check the application image before jumping to it. Give it
       its own MPU setup, and turn the MPU off before jumping. Stage 1 sets
       `VTOR` to stage 2's vector table at `0x08020200`, and the application
-      sets it to its own at `0x08040200`.
+      sets it to its own at `0x08040200`. Dec 13: the check, the version
+      counter, the LEDs and the hold work on the board; the MPU setup is
+      left, to do with the stage 1 protection item.
 - [x] Add a version counter so an old signed image cannot be reinstalled. Store
       it in the F7's 1 KB OTP area (per RM0385), or state the limit in the
       threat model. Done Dec 13: in erasable flash sector 3, a weakness kept
@@ -759,11 +763,13 @@ need QSPI. See [system_boot.md](documentation/system_boot.md).
       Done Dec 12: `tools/boot/sign_image.py`, run by `make` with the test
       boot key from `make keys`, and checked against the C image check with
       shared vectors; see [Signing](documentation/build_system.md#signing).
-- [ ] Add the boot-state LEDs: both flashing together in the bootloader, both
+- [x] Add the boot-state LEDs: both flashing together in the bootloader, both
       alternating on a bootloader error, and green solid while the application
       runs. Add the demo hold: the bootloader stays for `BOOT_HOLD_MS` (a build
       flag, default 0) or while the blue button is held at reset. See [Boot
-      state LEDs](documentation/system_boot.md#boot-state-leds).
+      state LEDs](documentation/system_boot.md#boot-state-leds). Done Dec 13,
+      with the LEDs wired: both flash, then green stays on; B1 held at reset
+      keeps them flashing until it's let go; `BOOT_HOLD_MS=3000` adds 3 s.
 - [ ] Build the boot attack demos as tests (0.5 day): flipped byte, wrong
       signing key and old signed image, plus a flipped byte in stage 2. See
       [Security demos](#security-demos).
@@ -937,7 +943,7 @@ is pointed at the attacker tool on the Pi 5, which forwards to the daemon.
 
 | Feature                 | Attack                                                | Expected result                               | Built in |
 | ----------------------- | ----------------------------------------------------- | --------------------------------------------- | -------- |
-| Signed boot             | Flip an image byte; wrong signing key                 | Boot refused, reason shown on RTT             | Slice 4  |
+| Signed boot             | Flip an image byte; wrong signing key                 | Boot refused, both LEDs flash alternately     | Slice 4  |
 | Rollback counter        | Install v2, then a correctly signed v1                | v1 refused as too old                         | Slice 4  |
 | A/B recovery            | Install a signed image that never confirms            | Board reverts to the last good image          | Slice 6  |
 | ATECC608 key protection | Read the private key slot                             | Read refused; chip can still sign             | Slice 8  |

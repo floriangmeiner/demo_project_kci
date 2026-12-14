@@ -62,8 +62,8 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
 - [x] **Add the UART** for the virtual COM port. Done Nov 5: USART1 on `PA9` and
       `PB7`, at 115200 baud.
 - [x] **Add the version LEDs,** `PI3` (red) and `PI2` (green). Done Nov 5,
-      labelled `EXT_LD_RD` and `EXT_LD_GN`. The LEDs and resistors still need
-      wiring. Since Dec 3 they show the boot state, not the version.
+      labelled `EXT_LD_RD` and `EXT_LD_GN`. The LEDs and resistors were wired
+      Dec 13. Since Dec 3 they show the boot state, not the version.
 - [x] **Add the blue user button** on `PI11`. Done Nov 5, labelled `B1_USER`.
 - [x] **Set the QSPI prescaler to 7 (27 MHz) and chip select high time to 6
       cycles.** Done Nov 5, and in the code. Sample shifting stays at None. See
@@ -182,6 +182,12 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
   - **Fixed Dec 2 without variants:** `make` now rebuilds everything when the
     flags change, such as `FW_OPT=-O2` or `CAN_SMOKE=1` on the command line.
     It still builds one variant at a time into `build/app/`.
+  - **Dec 11 to 13, partly answered:** the application is linked at
+    `0x08040200`, and every `make` signs it. `make APP_VERSION=n flash` puts
+    version n in the signed header, without recompiling, which is all the
+    rollback demo needs; it was run on the board on Dec 13. `CONFIRM` and
+    building several variants at once wait for Slice 6's A/B recovery
+    demo.
 
 ### Tests
 

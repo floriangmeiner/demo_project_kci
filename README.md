@@ -11,19 +11,28 @@ module over CAN, and sends that state to the Pi over an encrypted, authenticated
 Ethernet link. The Pi displays the state and can send commands back to set the
 module's outputs.
 
-**Status (Dec 2, 2026):** in progress; Slice 1, bring-up, is done. The core
-(encrypted link, link attacks and signed boot) is due Dec 18, 2026, and the full
-demo Jan 22, 2027. CAN, Ethernet, QSPI, I2C1, the UART, the LEDs, the user
-button and the MPU are configured in CubeMX, and the generated code builds with
-no warnings. The on-board debugger runs J-Link firmware. The current build, with
-the MPU, fault reporting and an LD1 heartbeat, flashes and runs on the board,
-and answers pings over Ethernet in about 0.5 ms. Deliberate MPU violation tests
-all raise the expected faults. It's traced with SEGGER SystemView, and sends a
-boot line over the UART to the virtual COM port. A CAN smoke test drives the
-Beckhoff CANopen module's outputs and reads its inputs, and a read-only probe
-wakes the ATECC608B secure element on I2C1. No other application code exists
-yet, so everything below describes the planned design. See [PLAN.md](PLAN.md)
-for the schedule and [TODO.md](TODO.md) for open questions.
+**Status (Dec 13, 2026):** in progress. The core (encrypted link, link attacks
+and signed boot) is due Dec 18, 2026, and the full demo Jan 22, 2027. Done so
+far, on the board unless noted:
+
+- **Bring-up:** CubeMX configuration, the MPU with fault reporting, SEGGER
+  SystemView tracing, a UART boot line, and Ethernet answering pings in about
+  0.5 ms.
+- **The link:** a hand-written CANopen master reads the Beckhoff module's
+  inputs and drives its outputs, and the laptop's ground station shows them and
+  sends `set` commands. The link is encrypted and authenticated, with a signed
+  handshake and replay protection. Its security counters are tested on the PC
+  only.
+- **Signed boot:** two bootloader stages check Ed25519-signed images before
+  running them, and refuse an older image through a version counter. The red
+  and green LEDs show the boot state. The counter is kept in erasable flash on
+  purpose, because this is a demo; see the [threat
+  model](documentation/system_threat_model.md#10-version-counter).
+
+Still to come: the boot attack demos as tests, flash protection, the A/B
+update slots, updates over TFTP, the ATECC608B device identity and the Pi as
+the ground station. See [PLAN.md](PLAN.md) for the schedule and
+[TODO.md](TODO.md) for open questions.
 
 ## Documentation
 

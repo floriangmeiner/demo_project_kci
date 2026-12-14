@@ -289,7 +289,11 @@ both. No generated file changes.
 the result in `stage1_report` or `stage2_report` for a debugger. If it
 passes, `boot_jump()` sets `VTOR`, loads the stack pointer from the vector
 table's first word, and branches to its second. If it fails, the stage
-stops in a loop. The error LEDs come later in Slice 4.
+stops in a loop with the boot state LEDs flashing alternately
+(`boot/src/boot_leds.c`; see [Boot state
+LEDs](system_boot.md#boot-state-leds)). `make BOOT_HOLD_MS=n flash-boot`
+builds stage 2 to stay n milliseconds after a good check, for a demo; it's
+0 by default.
 
 **Stage 2 also checks the version counter.** It reads the counter from
 sector 3 (`boot/src/boot_counter_flash.c`), refuses an older application,
@@ -319,9 +323,9 @@ application's `-Og`: the checks run at 16 MHz, and at `-Og` the boot took
 6.3 s. At `-O2` it took 2.8 s on Dec 13, most of it hashing the
 application; see [Boot time](system_boot.md#boot-time).
 `tools/debug/boot_time.sh` measures it on the board; see
-[tools/debug/README.md](../tools/debug/README.md). Sizes on Dec 13: stage 1
-12,596 bytes and stage 2 12,604 bytes, nearly all of it Monocypher's Ed25519
-check and SHA-512.
+[tools/debug/README.md](../tools/debug/README.md). Sizes on Dec 13, with the
+version counter and the LEDs: stage 1 12,904 bytes and stage 2 13,500 bytes,
+nearly all of it Monocypher's Ed25519 check and SHA-512.
 
 ### Signing
 
