@@ -22,6 +22,10 @@
 #include "boot_jump.h"
 #include "boot_key.h"
 #include "boot_leds.h"
+#include "boot_qspi.h"
+#if QSPI_TEST
+#include "qspi_test.h"
+#endif
 
 #ifndef BOOT_HOLD_MS
 #define BOOT_HOLD_MS 0u
@@ -41,6 +45,13 @@ static bool hold_running(uint32_t start, uint32_t hold_ms)
 int main(void)
 {
   boot_leds_start(BOOT_LEDS_TOGETHER);
+
+#if QSPI_TEST
+  /* Bring-up only: QSPI clock = 16 MHz / 2 */
+  qspi_init(1u);
+  qspi_test_run();
+  qspi_deinit();
+#endif
 
   boot_image_rules_t app = {
     .region_size = APP_REGION,

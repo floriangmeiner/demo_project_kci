@@ -26,6 +26,11 @@ FW_DEFS := -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=$(STAGE2_VTOR_OFFSET)u
 BOOT_HOLD_MS ?= 0
 FW_DEFS += -DBOOT_HOLD_MS=$(BOOT_HOLD_MS)u
 
+# The QSPI flash self-test: make QSPI_TEST=1 flash-boot runs it at every
+# boot, before the check. Bring-up only; see stage2/inc/qspi_test.h.
+QSPI_TEST ?= 0
+FW_DEFS += -DQSPI_TEST=$(QSPI_TEST)
+
 include $(ROOT)/mk/stage.mk
 
 # Stage 1 runs only a signed stage 2. STAGE2_VERSION=n on the command line

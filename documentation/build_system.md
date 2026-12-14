@@ -293,7 +293,8 @@ stops in a loop with the boot state LEDs flashing alternately
 (`boot/src/boot_leds.c`; see [Boot state
 LEDs](system_boot.md#boot-state-leds)). `make BOOT_HOLD_MS=n flash-boot`
 builds stage 2 to stay n milliseconds after a good check, for a demo; it's
-0 by default.
+0 by default. `make QSPI_TEST=1 flash-boot` builds in the QSPI flash
+self-test (see [Driver](peripheral_QSPI.md#driver)); also 0 by default.
 
 **Stage 2 also checks the version counter.** It reads the counter from
 sector 3 (`boot/src/boot_counter_flash.c`), refuses an older application,

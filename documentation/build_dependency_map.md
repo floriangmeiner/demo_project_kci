@@ -147,7 +147,7 @@ flowchart LR
 flowchart LR
   subgraph IN["Inputs"]
     SYS["3 CubeMX files<br/>SystemInit, syscalls, sysmem"]
-    BOOT["boot/src/*.c<br/>7 files"]
+    BOOT["boot/src/*.c"]
     MONO["Monocypher<br/>2 files"]
     MAIN["stageN/src/main.c"]
     AS["startup_stm32f746xx.s"]
@@ -190,7 +190,8 @@ flowchart LR
   `FW_SYSVIEW=0` leaves the SEGGER sources out; `LINK_TEST_KEY=0` leaves the
   device's test seed out of `link_keys.h`. Each is 0, or 1 for the last two,
   by default.
-- **Stage 2's setting:** `BOOT_HOLD_MS=n`, the demo hold, 0 by default.
+- **Stage 2's settings:** `BOOT_HOLD_MS=n`, the demo hold, and
+  `QSPI_TEST=1`, the QSPI flash self-test; both 0 by default.
 - **`BOOT_KEY=path/to/key.seed`** changes the signing key and, through the
   `.pub` next to it, the key built into both stages.
 - **Objects mirror the source tree** under `build/<program>/obj/` and keep

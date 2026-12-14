@@ -7,8 +7,9 @@ These values are from the CubeMX project (`kepler_demo_stm32f746g-disco.ioc`),
 and `MX_QUADSPI_Init` in `main.c` matches them. Definitions are from RM0385 Rev
 9, DS10916 Rev 5 and Micron's N25Q128A datasheet (Rev. T). The recommended
 values come from the datasheets. On the board, `MX_QUADSPI_Init` runs at every
-boot without a fault (since Nov 26), but no command has been sent to the flash
-yet, so READ ID, reads, erases and writes are untested.
+boot without a fault (since Nov 26). Since Dec 13 the project's own driver has
+read the ID, erased, programmed and read back on the board; see
+[Driver](#driver).
 
 > **Fixed Nov 6, tested Nov 29:** MPU regions 1 and 2 allow the QSPI registers
 > and make the memory-mapped window read-only. The normal boot shows region 1
@@ -205,6 +206,61 @@ have faster figures for some of them, but the erase and program maximums are
 safe either way. Set driver timeouts and any watchdog from the maximums. See
 [system_memory.md](system_memory.md#qspi-flash-images-a-and-b) for what this
 means for slots.
+
+## Driver
+
+`boot/src/boot_qspi.c` drives the flash straight through the QUADSPI
+registers, with no HAL, so stage 2 and later the application share it.
+Decided Dec 13, 2026, instead of ST's BSP: the BSP is built on the HAL,
+which stage 2 doesn't have, and it writes the flash's configuration
+registers, which this project leaves alone.
+
+The command codes are from the N25Q128A datasheet's Command Set,
+[Table 16 on pp. 29 and 30](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=29).
+The QUADSPI and RCC registers are from RM0385 Rev 9. Both documents' printed
+page numbers match their PDF page numbers.
+
+| Function | Command | What it does | Reference |
+| -------- | ------- | ------------ | --------- |
+| `qspi_init` | None | Clocks, the six pins as in CubeMX, and the settings above, except the prescaler, which it takes as an argument | RM0385 [§14.5.1 QUADSPI_CR, p. 400](../vendors/st_microelectronics/stm32f746g/RM0385.pdf#page=400), [§14.5.2 QUADSPI_DCR, p. 403](../vendors/st_microelectronics/stm32f746g/RM0385.pdf#page=403), [§5.3.12 RCC_AHB3ENR, p. 168](../vendors/st_microelectronics/stm32f746g/RM0385.pdf#page=168) |
+| `qspi_read_id` | `9Fh` | Reads the first three ID bytes | N25Q128A [Table 16, p. 29](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=29); [READ ID, Table 19, p. 37](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=37): `20h BAh 18h` |
+| `qspi_erase_sector` | `06h`, `D8h` | Erases one 64 KB sector | N25Q128A [Table 16, pp. 29 and 30](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=29); [WRITE ENABLE, p. 49](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=49); [SECTOR ERASE, p. 51](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=51) |
+| `qspi_program` | `06h`, `02h` | Programs erased flash, split at 256-byte page boundaries | N25Q128A [Table 16, pp. 29 and 30](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=29); [PROGRAM Operations, p. 45](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=45), which describes the page wrap; [WRITE ENABLE, p. 49](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=49) |
+| `qspi_read` | `03h` | Reads on one data line | N25Q128A [Table 16, p. 29](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=29); [READ MEMORY, Table 23, p. 41](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=41) |
+| `qspi_memory_mapped` | `6Bh` | Quad output reads at `0x90000000`, with 8 dummy cycles | N25Q128A [Table 16, p. 29](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=29), [note 5 on p. 30](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=30) for the 8 dummy cycles; RM0385 [§14.3.7 memory-mapped mode, p. 393](../vendors/st_microelectronics/stm32f746g/RM0385.pdf#page=393) |
+| `qspi_deinit` | None | Stops the peripheral, resets it and turns its clock off | RM0385 [§14.5.1 QUADSPI_CR ABORT, p. 400](../vendors/st_microelectronics/stm32f746g/RM0385.pdf#page=400), [§5.3.7 RCC_AHB3RSTR, p. 159](../vendors/st_microelectronics/stm32f746g/RM0385.pdf#page=159) |
+
+- **After every erase and program** it polls the status register (`05h`)
+  until the flash is done, then reads the flag status register (`70h`), and
+  fails on an erase, program or protection error. The bits are in the
+  datasheet's
+  [Table 9, p. 22](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=22)
+  (write in progress) and
+  [Table 15, pp. 27 and 28](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=27)
+  (erase, program and protection). An error is cleared with `50h`; see
+  [p. 36](../vendors/micron/N25Q128A13EF840E/N25Q128A13EF840E.pdf#page=36).
+- **Every command runs in indirect mode,** as RM0385
+  [§14.3.5, p. 391](../vendors/st_microelectronics/stm32f746g/RM0385.pdf#page=391)
+  describes, except memory-mapped reads.
+- **Timeouts** count on the DWT cycle counter from `SystemCoreClock`, so the
+  driver works with or without FreeRTOS. They come from the maximums in
+  [Erase and program times](#erase-and-program-times), with some margin.
+- **Stage 2 runs the QSPI at 8 MHz:** 16 MHz with a prescaler of 1. It calls
+  `qspi_deinit` before starting the application, whose `MX_QUADSPI_Init`
+  then sets the peripheral up again at 27 MHz.
+
+**Tested on the board on Dec 13, 2026,** with `make QSPI_TEST=1 flash-boot`,
+which builds the self-test in `stage2/src/qspi_test.c` into stage 2. It
+uses the last 64 KB sector, at offset `0xFF0000`, which nothing else uses:
+
+| Step | Result |
+| ---- | ------ |
+| READ ID | `20h BAh 18h`: the N25Q128A, as the B-04 schematic shows |
+| Erase the sector | 115 ms, well under the 0.7 s typical figure |
+| Read the first page | All `FFh` |
+| Program 3,000 bytes from offset 100, across 12 page boundaries | 8.5 ms |
+| Read 4,096 bytes back, memory-mapped | No mismatches |
+| Start the application afterwards | Its `MX_QUADSPI_Init` works as before |
 
 ## Pins
 

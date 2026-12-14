@@ -265,7 +265,7 @@ The CANopen module and the outputs' behavior on link loss are still open; see
 | -     | 2     | Nov 30           | Unencrypted end-to-end                  | 3            | In progress |
 | -     | 3     | Dec 7            | Secure link and link attacks            | 3 to 4       | In progress |
 | 1     | 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 4            | In progress |
-| 2     | 6     | Jan 4            | QSPI A/B slots and recovery             | 3            | Not started |
+| 2     | 6     | Jan 4            | QSPI A/B slots and recovery             | 3            | In progress |
 | 3     | 7     | Jan 11           | Firmware updates over TFTP              | 1.5          | Not started |
 | 4     | 8     | Jan 11           | ATECC608 device identity                | 2            | Not started |
 | 5     | 9     | Jan 18           | Build demo video, docs and video        | 2, plus the deferred Slice 3 items | Not started |
@@ -807,16 +807,22 @@ No slice is planned this week.
 
 ## Slice 6 (week of Jan 4): QSPI A/B Slots and Recovery
 
-**Estimate:** 3 working days. **Status:** Not started
+**Estimate:** 3 working days. **Status:** In progress (started Dec 13, ahead
+of the rest of Slice 4)
 
 **Done when:** a new image in the inactive slot is verified and installed, and a
 signed image that never confirms itself makes the board fall back to the last
 good one. Record a clip.
 
-- [ ] Get the QSPI flash working with ST's BSP: erase and write in indirect
+- [x] Get the QSPI flash working with ST's BSP: erase and write in indirect
       mode, then read back a test pattern in memory-mapped mode (which is
       read-only). Confirm the chip with READ ID. Memory-mapped reads use MPU
-      region 2; see [MPU](documentation/core_cortexM7.md#mpu).
+      region 2; see [MPU](documentation/core_cortexM7.md#mpu). Done Dec 13
+      with our own register-level driver instead of the BSP: READ ID gave
+      the N25Q128A, and a 3,000-byte pattern read back without a mismatch.
+      Tested in stage 2, without the MPU; the application's region 2 is
+      tested when the application reads QSPI. See
+      [Driver](documentation/peripheral_QSPI.md#driver).
 - [ ] Lay out slot A, slot B and the update metadata in the 16 MB QSPI flash.
 - [ ] Extend stage 2: pick the slot to boot, verify the image there, copy it
       into internal flash, and verify the copy. Stage 2's MPU setup makes
@@ -1016,6 +1022,12 @@ so if it's skipped, say plainly that kernel work is something to grow into.
 When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
+
+- **Dec 13, 2026:** Started Slice 6 ahead of Slice 4's boot attack demos and
+  flash protection, which stay open for the Dec 18 milestone. The QSPI flash
+  uses our own register-level driver in `boot/`, shared by stage 2 and the
+  application, instead of ST's BSP, which needs the HAL that stage 2 doesn't
+  have. See [Driver](documentation/peripheral_QSPI.md#driver).
 
 - **Dec 13, 2026:** The version counter is in internal flash sector 3, not
   OTP or the ATECC608, so testing and the rollback demo burn nothing. It's a
