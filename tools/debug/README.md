@@ -170,7 +170,7 @@ Slice 7. Run it from the repo root:
 tools/debug/slots.sh load B                    # the built application
 tools/debug/slots.sh load A path/to/image.bin  # any signed image
 tools/debug/slots.sh meta --pending B          # --good, --pending, --trial
-tools/debug/slots.sh show                      # slot versions and metadata
+tools/debug/slots.sh show                      # the board state
 tools/debug/slots.sh show --verify             # and check the signatures
 ```
 
@@ -185,47 +185,59 @@ pending slot is installed straight away.
 Every field of `show`'s output is described in [Reading `slots.sh
 show`](slots_show.md).
 
+`show` prints the board state in words first: what's running and which
+slot it came from, the version counter, the good, pending and trial slots,
+and what boot stage 2 does next. Then the images in internal flash and in
+each QSPI slot, with their roles, and the raw metadata records the state is
+worked out from. All addresses are CPU addresses. For example, on Dec 14,
+2026, after `make APP_VERSION=4 flash`:
+
+```
+Board state
+  Running:           version 4, not from a slot (flashed straight to internal flash)
+  Version counter:   4, the lowest version boot stage 2 accepts
+  Good slot:         B (version 4), the fallback for a rollback or restore
+  Pending:           nothing
+  On trial:          nothing
+  Boot stage 2 now:  checks and runs the image in internal flash as it is
+  If it's refused:   restores slot B (version 4)
+
+Images
+  Image           At          Version  Image size   Role
+  -----           --          -------  ----------   ----
+  Internal flash  0x08040000  4        134,236 B    running, not from a slot
+  QSPI Slot A     0x90000000  3        134,236 B
+  QSPI Slot B     0x90100000  4        134,236 B    good
+
+Metadata records (raw)
+  Record at   Sequence  Good  Pending  Trial
+  ---------   --------  ----  -------  -----
+  0x90200000  3         B     none     none   <- current
+  0x90210000  2         A     none     B      (previous)
+```
+
 `show` can't read QSPI right after a reset: the QSPI peripheral is off, and
-the J-Link reads the window as zeros. So it runs to boot stage 2's
-`boot_meta_load()`, puts the peripheral in memory-mapped mode, reads both
-metadata records before boot stage 2 changes them, and decodes them with
-`meta.py`. It also reads the start of each slot's image header, so it shows
-which version each slot holds. For example, on Dec 14, 2026:
+the J-Link reads the window as zeros. So it first reads the internal image's
+header and the version counter without a reset, then resets, runs to boot
+stage 2's `boot_meta_load()`, puts the peripheral in memory-mapped mode,
+and reads both metadata records before boot stage 2 changes them. It also
+reads each slot's image header, and the signatures of the internal image
+and the slots: internal flash is a copy of a slot when its header and
+signature match the slot's, the same test the slot LEDs use. `meta.py`
+decodes it all.
 
-```
-Slot images in QSPI flash (headers only, signatures not checked)
-Slot  At        Version  Image size   Load address
-----  --        -------  ----------   ------------
-A     0x000000  3        133,904 B    0x08040200
-B     0x100000  4        132,040 B    0x08040200
-
-Update metadata in QSPI flash
-Record at  Sequence  Good  Pending  Trial
----------  --------  ----  -------  -----
-0x200000   12        A     none     none
-0x210000   11        A     none     B
-Boot stage 2 uses: the record at 0x200000
-```
-
-A slot shows "erased" when it holds nothing, and "no image" when its
+An image shows "erased" when there's nothing there, and "no image" when its
 header isn't a signed image's. The version is only what the header says:
 the signature isn't checked, so a tampered image shows its version too.
-Boot stage 2 checks the signature before it installs anything.
+Boot stage 2 checks the signature before it installs or runs anything.
 
-`show --verify` also checks each slot's signature, and names the public
-keys in `keys/` it's valid with. The image header doesn't say which key
-signed it, so trying each 32-byte `.pub` file is the only way to tell. It
-reads both whole slots, 1 MB each, in the same J-Link session, which takes
-about 13 seconds, and checks the signatures on the PC through `uv`, with the
-`cryptography` package. On Dec 14, 2026:
-
-```
-Slot images in QSPI flash (signatures checked against keys/)
-Slot  At        Version  Image size   Load address  Signature
-----  --        -------  ----------   ------------  ---------
-A     0x000000  3        133,904 B    0x08040200    valid: boot_test.pub
-B     0x100000  4        132,040 B    0x08040200    valid: boot_test.pub
-```
+`show --verify` also checks each image's signature, and names the public
+keys in `keys/` it's valid with, in a Signature column before Role. The
+image header doesn't say which key signed it, so trying each 32-byte `.pub`
+file is the only way to tell. It reads the internal image and both whole
+slots, 1 MB each, in the same J-Link session, which takes about 13 seconds,
+and checks the signatures on the PC through `uv`, with the `cryptography`
+package.
 
 A changed byte shows as "not valid with any key in keys/". It checks only
 the signature, not the version against the counter, so boot stage 2 can
@@ -240,10 +252,9 @@ tools/debug/slots.sh meta --pending B
 tools/debug/slots.sh show
 ```
 
-`show` then gave the newer record with nothing pending and slot B on
-trial, and `mem32 08040000 4` showed version 2 in internal flash. A slot
-image with one byte changed was refused with `install` 1, and the running
-copy kept.
+`show` then gave slot B on trial and in internal flash, and `mem32 08040000 4`
+showed version 2 in internal flash. A slot image with one byte changed was
+refused with `install` 1, and the running copy kept.
 
 Since the confirm step, a new version on trial has 5 seconds to confirm
 itself. Every `slots.sh` command resets the board, so wait that long after
@@ -267,9 +278,10 @@ tools/debug/slots.sh show                         # resets: rolls back to A
 ```
 
 The `show` after the `sleep` still shows slot B on trial, because it reads
-the records before boot stage 2 acts. The rollback happens on that same
-boot, and the next `show` gives good A with nothing on trial. Rebuild with
-`make app` afterwards, or the next image won't confirm.
+the records before boot stage 2 acts, but its `Boot stage 2 now` line says
+it rolls back to slot A. The rollback happens on that same boot, and the
+next `show` gives good A, in internal flash, with nothing on trial.
+Rebuild with `make app` afterwards, or the next image won't confirm.
 
 ## The QSPI flash self-test
 

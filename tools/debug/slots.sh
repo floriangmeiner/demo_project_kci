@@ -8,15 +8,16 @@
 #   tools/debug/slots.sh meta --pending B   # write the metadata: --good,
 #                                           # --pending and --trial each take
 #                                           # A, B or none (the default)
-#   tools/debug/slots.sh show               # each slot's image version, and
-#                                           # both metadata records
-#   tools/debug/slots.sh show --verify      # also check each slot's
+#   tools/debug/slots.sh show               # the board state: what runs,
+#                                           # each image, the metadata
+#   tools/debug/slots.sh show --verify      # also check each image's
 #                                           # signature against keys/*.pub
 #
 # Each command resets the board and lets it run afterwards, so boot stage 2
 # acts on what was written. meta writes copy 1 and erases copy 2; see
-# tools/boot/meta.py. show reads only the slots' image headers, not their
-# signatures. The addresses come from mk/layout.mk.
+# tools/boot/meta.py. show reads the image headers and signatures in
+# internal flash and the slots, but checks the signatures only with
+# --verify. The addresses come from mk/layout.mk.
 #
 # See tools/debug/README.md.
 set -uo pipefail
@@ -102,13 +103,29 @@ EOF
       --verify) verify=1 ;;
       *) usage ;;
     esac
-    rm -f build/slots/copy1.bin build/slots/copy2.bin \
-      build/slots/slot_a.bin build/slots/slot_b.bin \
-      build/slots/image_a.bin build/slots/image_b.bin
-    # savebin takes the byte count in hex: 0x14 is one metadata record, and
-    # the image header's fields up to the load address. --verify reads both
-    # whole slots too, about 13 seconds; meta.py trims each image to the
-    # size its header gives.
+    parts=build/slots/parts
+    rm -rf "$parts" && mkdir -p "$parts"
+    # A first pass, read-only and without a reset: internal flash can be
+    # read while the application runs. The internal image's header says
+    # where its signature starts, which the main pass needs. The version
+    # counter's sector is read here too.
+    app_image=$(layout APP_IMAGE)
+    counter_start=$(layout COUNTER_START)
+    counter_size=$(layout COUNTER_SIZE)
+    printf 'ExitOnError 1\ndevice STM32F746NG\nsi SWD\nspeed 4000\nconnect\nsavebin %s 0x%08X 14\nsavebin %s 0x%08X %X\nexit\n' \
+      "$parts/internal_head.bin" "$app_image" \
+      "$parts/counter.bin" "$counter_start" "$counter_size" \
+      > build/slots/head.jlink
+    out=$(JLinkExe -CommandFile build/slots/head.jlink 2>&1) ||
+      { echo "$out"; echo "J-Link failed: see above" >&2; exit 1; }
+    sig=$(python3 tools/boot/meta.py sig-offset "$parts/internal_head.bin")
+
+    # The main pass. savebin takes the byte count in hex: 0x14 is one
+    # metadata record, or an image header's fields up to the load address,
+    # and 0x40 a signature. The slots' signatures are read where the
+    # internal image's is: a slot holding the same image has it there.
+    # --verify reads the internal image and both whole slots too, about 13
+    # seconds; meta.py trims each slot to the size its header gives.
     whole=$(printf '%X' "$slot_size")
     jlink <<EOF
 SetBP $load
@@ -116,26 +133,35 @@ g
 WaitHalt 10000
 ClrBP 1
 w4 A0001014 0F20256B
-savebin build/slots/copy1.bin $(hex "$meta_1") 14
-savebin build/slots/copy2.bin $(hex "$meta_2") 14
-savebin build/slots/slot_a.bin $(hex "$slot_a") 14
-savebin build/slots/slot_b.bin $(hex "$slot_b") 14
+savebin $parts/copy1.bin $(hex "$meta_1") 14
+savebin $parts/copy2.bin $(hex "$meta_2") 14
+savebin $parts/slot_a_head.bin $(hex "$slot_a") 14
+savebin $parts/slot_b_head.bin $(hex "$slot_b") 14
+$( [[ -n $sig ]] &&
+   printf 'savebin %s 0x%08X 40\n' "$parts/internal_sig.bin" $((app_image + 16#$sig)) &&
+   printf 'savebin %s %s 40\n' "$parts/slot_a_sig.bin" "$(hex $((slot_a + 16#$sig)))" &&
+   printf 'savebin %s %s 40\n' "$parts/slot_b_sig.bin" "$(hex $((slot_b + 16#$sig)))")
+$( (( verify )) && [[ -n $sig ]] &&
+   printf 'savebin %s 0x%08X %X\n' "$parts/image_internal.bin" "$app_image" $((16#$sig + 0x40)))
 $( (( verify )) &&
-   printf 'savebin build/slots/image_a.bin %s %s\n' "$(hex "$slot_a")" "$whole" &&
-   printf 'savebin build/slots/image_b.bin %s %s\n' "$(hex "$slot_b")" "$whole")
+   printf 'savebin %s %s %s\n' "$parts/image_a.bin" "$(hex "$slot_a")" "$whole" &&
+   printf 'savebin %s %s %s\n' "$parts/image_b.bin" "$(hex "$slot_b")" "$whole")
 EOF
+    state=(tools/boot/meta.py state
+           --meta "$parts/copy1.bin" "$parts/copy2.bin"
+           --meta-at "$(hex "$meta_1")" "$(hex "$meta_2")"
+           --slot-at "$(hex "$slot_a")" "$(hex "$slot_b")"
+           --internal-at "$app_image" --counter "$parts/counter.bin"
+           --internal "$parts/internal_head.bin" "$parts/internal_sig.bin"
+           --slot-a "$parts/slot_a_head.bin" "$parts/slot_a_sig.bin"
+           --slot-b "$parts/slot_b_head.bin" "$parts/slot_b_sig.bin")
     if (( verify )); then
-      uv run --quiet --project ground_station python tools/boot/meta.py \
-        slots --at "$slot_a" "$slot_b" \
-        --images build/slots/image_a.bin build/slots/image_b.bin \
-        build/slots/slot_a.bin build/slots/slot_b.bin
+      uv run --quiet --project ground_station python "${state[@]}" \
+        --images "$parts/image_internal.bin" "$parts/image_a.bin" \
+        "$parts/image_b.bin"
     else
-      python3 tools/boot/meta.py slots --at "$slot_a" "$slot_b" \
-        build/slots/slot_a.bin build/slots/slot_b.bin
+      python3 "${state[@]}"
     fi
-    echo
-    python3 tools/boot/meta.py show --at "$meta_1" "$meta_2" \
-      build/slots/copy1.bin build/slots/copy2.bin
     ;;
   *) usage ;;
 esac
