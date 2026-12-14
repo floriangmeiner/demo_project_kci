@@ -3,7 +3,7 @@
 
     python3 gen_boot_key_header.py keys/boot_test.pub OUT.h
 
-Run by mk/stage.mk for stage 1 and stage 2, which check the signed images
+Run by mk/stage.mk for boot stages 1 and 2, which check the signed images
 against this key. Standard library only, like gen_key_header.py. The key
 comes from `make keys`; see make_test_keys.py. It's a public key, so the
 header isn't secret, but it lives in build/, which git ignores, because it
@@ -34,7 +34,7 @@ def main() -> None:
         "#include <stdint.h>",
         "",
         f"/* The boot Ed25519 public key, from {args.public_key.name}:",
-        " * stage 2 and the application must be signed with its private",
+        " * boot stage 2 and the application must be signed with its private",
         " * half */",
         *c_array("BOOT_PUBLIC_KEY", read_key(args.public_key)),
         "",

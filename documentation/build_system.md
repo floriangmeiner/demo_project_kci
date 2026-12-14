@@ -54,7 +54,7 @@ Run these from the repo root.
 
 | Task | Command |
 | ---- | ------- |
-| Build stage 1, stage 2 and the application, and sign stage 2 and the application | `make`; see [Signing](#signing) |
+| Build boot stage 1, boot stage 2 and the application, and sign boot stage 2 and the application | `make`; see [Signing](#signing) |
 | Sign with another version | `make APP_VERSION=n` or `make STAGE2_VERSION=n` |
 | Build and flash the application | `make flash` |
 | Build and flash both bootloader stages | `make flash-boot`: once per board, and after a stage changes; see [Bootloader stages](#bootloader-stages) |
@@ -88,13 +88,13 @@ mk/
   common.mk                 toolchain, flags and build rules, and each
                             program's linker script
   layout.mk                 where each program sits in internal flash
-  stage.mk                  what stage 1 and stage 2 build alike
-  sign.mk                   signs stage 2 and the application
+  stage.mk                  what boot stages 1 and 2 build alike
+  sign.mk                   signs boot stage 2 and the application
 stage1/
-  Makefile                  stage 1, at the reset address
+  Makefile                  boot stage 1, at the reset address
   src/main.c
 stage2/
-  Makefile                  stage 2, the main bootloader
+  Makefile                  boot stage 2, the main bootloader
   src/main.c
 boot/                       code both stages share: the image check, the
                             version counter and the jump
@@ -252,23 +252,23 @@ bytes of read-only data, though the code itself was already identical.
 
 ## Bootloader stages
 
-Added Dec 11 for Slice 4. Stage 1, stage 2 and the application are three
-programs, each with its own makefile, linker script and output folder in
+Added Dec 11 for Slice 4. Boot stage 1, boot stage 2 and the application are
+three programs, each with its own makefile, linker script and output folder in
 `build/`. See [system_boot.md](system_boot.md) for what each does.
 
 **One CubeMX project serves all three.** The stages build CubeMX's startup
 file, `SystemInit` and newlib stubs, with its include folders and flags, but
 no HAL or init code: they run on the 16 MHz internal oscillator that reset
 leaves on. Their own code is in `stage1/src/`, `stage2/src/` and the shared
-`boot/`. When stage 2 needs QSPI in Slice 6, it can build that HAL driver
+`boot/`. When boot stage 2 needs QSPI in Slice 6, it can build that HAL driver
 from the same `Drivers/` folder.
 
 **Addresses are set once,** in [`mk/layout.mk`](../mk/layout.mk):
 
 | Program | `FLASH` starts | Length | Why |
 | ------- | -------------- | ------ | --- |
-| Stage 1 | `0x08000000` | 65,536 B | Sectors 0 and 1, the reset address |
-| Stage 2 | `0x08020200` | 130,496 B | Sector 4, after the 512-byte image header, leaving 64 bytes for the signature |
+| Boot stage 1 | `0x08000000` | 65,536 B | Sectors 0 and 1, the reset address |
+| Boot stage 2 | `0x08020200` | 130,496 B | Sector 4, after the 512-byte image header, leaving 64 bytes for the signature |
 | Application | `0x08040200` | 785,856 B | Sectors 5 to 7, the same way |
 
 **Each linker script is CubeMX's, with one line changed.** `mk/common.mk`
@@ -280,7 +280,7 @@ of linking a program at the wrong address.
 
 **`VTOR` is set before `main`.** CubeMX's `SystemInit` sets it when
 `USER_VECT_TAB_ADDRESS` is defined, and takes `VECT_TAB_OFFSET` from the
-command line if given, so stage 2's and the application's makefiles pass
+command line if given, so boot stage 2's and the application's makefiles pass
 both. No generated file changes.
 
 **Both stages start the next program the same way.** `boot_check()` in
@@ -292,19 +292,26 @@ table's first word, and branches to its second. If it fails, the stage
 stops in a loop with the boot state LEDs flashing alternately
 (`boot/src/boot_leds.c`; see [Boot state
 LEDs](system_boot.md#boot-state-leds)). `make BOOT_HOLD_MS=n flash-boot`
-builds stage 2 to stay n milliseconds after a good check, for a demo; it's
+builds boot stage 2 to stay n milliseconds after a good check, for a demo; it's
 0 by default. `make QSPI_TEST=1 flash-boot` builds in the QSPI flash
 self-test (see [Driver](peripheral_QSPI.md#driver)); also 0 by default.
 
-**Stage 2 also checks the version counter.** It reads the counter from
+**Boot stage 2 also checks the version counter.** It reads the counter from
 sector 3 (`boot/src/boot_counter_flash.c`), refuses an older application,
 and after a good check raises the counter to the application's version
 before the jump. Sector 3 is erasable, a weakness kept on purpose for the
 demo; see [Version
 counter](system_threat_model.md#10-version-counter). `make counter-reset`
 erases it with `tools/debug/counter_reset.jlink`, which a board needs once
-before stage 2 first uses the counter, and which undoes a rollback test.
+before boot stage 2 first uses the counter, and which undoes a rollback test.
 `make APP_VERSION=n flash` signs and flashes the application as version n.
+
+**Boot stage 2 installs pending updates.** It reads the update metadata in QSPI
+(`boot/src/boot_meta_flash.c`), and if a slot is pending,
+`boot/src/boot_install.c` checks the slot's image, copies it into internal
+flash with `boot/src/boot_flash_hw.c` and checks the copy. The counter
+code writes sector 3 through the same `boot_flash_hw.c`. See [Installing an
+update](system_boot.md#installing-an-update).
 
 **The boot public key** is built into both stages from `keys/`:
 `tools/keys/gen_boot_key_header.py` writes `build/<stage>/gen/boot_key.h`
@@ -312,25 +319,23 @@ from `keys/boot_test.pub`, the public half of the key `mk/sign.mk` signs
 with. `make BOOT_KEY=path/to/key.seed` changes both, using the `.pub` next
 to it.
 
-**Flashing:** `make flash-boot` loads stage 1 and the signed stage 2 with
-`tools/debug/flash_boot.jlink`, and `make flash` loads only the signed
-application.
-The J-Link erases only the sectors a file covers, so each leaves the others
-in place. The application no longer starts from the reset address, so a
-board needs `make flash-boot` once before the application runs.
+**Flashing:** `make flash-boot` loads boot stage 1 and the signed boot stage 2
+with `tools/debug/flash_boot.jlink`, and `make flash` loads only the signed
+application. The J-Link erases only the sectors a file covers, so each leaves
+the others in place. The application no longer starts from the reset address, so
+a board needs `make flash-boot` once before the application runs.
 
 The stages build at `-O2` (`FW_OPT ?= -O2` in `mk/stage.mk`), not the
-application's `-Og`: the checks run at 16 MHz, and at `-Og` the boot took
-6.3 s. At `-O2` it took 2.8 s on Dec 13, most of it hashing the
-application; see [Boot time](system_boot.md#boot-time).
-`tools/debug/boot_time.sh` measures it on the board; see
-[tools/debug/README.md](../tools/debug/README.md). Sizes on Dec 13, with the
-version counter and the LEDs: stage 1 12,904 bytes and stage 2 13,500 bytes,
-nearly all of it Monocypher's Ed25519 check and SHA-512.
+application's `-Og`: the checks run at 16 MHz, and at `-Og` the boot took 6.3 s.
+At `-O2` it took 2.8 s on Dec 13, most of it hashing the application; see [Boot
+time](system_boot.md#boot-time). `tools/debug/boot_time.sh` measures it on the
+board; see [tools/debug/README.md](../tools/debug/README.md). Sizes on Dec 13,
+with the version counter and the LEDs: boot stage 1 12,904 bytes and boot stage
+2 13,500 bytes, nearly all of it Monocypher's Ed25519 check and SHA-512.
 
 ### Signing
 
-Added Dec 12. Stage 2 and the application are built as usual, then
+Added Dec 12. Boot stage 2 and the application are built as usual, then
 [`mk/sign.mk`](../mk/sign.mk) turns each `.bin` into a signed image with
 [`tools/boot/sign_image.py`](../tools/boot/sign_image.py): the 512-byte
 header, the program, and the Ed25519 signature over both. The format is in
@@ -338,7 +343,7 @@ header, the program, and the Ed25519 signature over both. The format is in
 
 | Output | What it is | Used by |
 | ------ | ---------- | ------- |
-| `build/stage2/kepler_demo_stage2_signed.bin` | The stage 2 image, from `0x08020000` | Later: updates |
+| `build/stage2/kepler_demo_stage2_signed.bin` | The boot stage 2 image, from `0x08020000` | Later: updates |
 | `build/stage2/kepler_demo_stage2_signed.hex` | The same bytes, with addresses | `make flash-boot` |
 | `build/app/kepler_demo_app_signed.bin` | The application image, from `0x08040000` | Later: TFTP updates |
 | `build/app/kepler_demo_app_signed.hex` | The same bytes, with addresses | `make flash` |
@@ -564,7 +569,7 @@ and 2 s timers.
 ### Boot tests
 
 `tests/vectors/boot_image.json` holds two signed images, an application and
-a stage 2, made by `tools/boot/sign_image.py` with RFC 8032 TEST 1's key.
+a boot stage 2, made by `tools/boot/sign_image.py` with RFC 8032 TEST 1's key.
 `tests/vectors/gen_boot_image_vectors.py` writes it, run by hand like the
 handshake's generator. Both the C check and the Python signer are tested
 against it, so neither can change the format alone.
@@ -573,7 +578,7 @@ against it, so neither can change the format alone.
 both vectors byte for byte; the header's fields sit at the documented
 offsets with the reserved bytes zero; the signature covers the header, so a
 changed version fails it; a program filling the region exactly is signed;
-and each program the bootloader would refuse is refused, as is the stage 2
+and each program the bootloader would refuse is refused, as is the boot stage 2
 load address for an application, a short key and a version over 32 bits.
 From the command line it writes the vector's bytes, and stops without
 writing an image when the key is missing ("run `make keys`") or the program
@@ -582,24 +587,23 @@ is bad.
 The unit test Makefile builds the tests for `boot/` with rules of their own,
 because that code isn't in `app/`.
 
-`tests/unit/test_boot_image.c` (32 tests) checks `boot_image_check()` with
-the real Monocypher, on images it signs itself with RFC 8032 TEST 1's key.
-Each image sits in a buffer exactly the region's size, so AddressSanitizer
-fails any read past it. A good image passes, including one filling the
-region exactly; then each check fails on its own: erased or zeroed flash
-and a wrong magic, header version or header size; a program one byte too
-big, a size that would wrap, or one too small for its two vectors; another
-load address, as when stage 2's rules meet a stage 2 image; another key, a
-missing signature, and every third bit of the header, program and signature
-flipped in turn, which takes about 2.5 s; and a signed image with a bad
-stack pointer or reset handler. A raised version, a changed reserved byte
-and a shrunk size each fail the signature, because the header is signed.
-The version passes at the minimum and is too old below it, with its
-version still reported; raising the version to get past the minimum fails
-the signature, which is checked first.
-Then the shared vectors: both images pass, Monocypher derives the same
-public key from the vector's seed, and re-signs the application image to
-the signing script's exact signature.
+`tests/unit/test_boot_image.c` (32 tests) checks `boot_image_check()` with the
+real Monocypher, on images it signs itself with RFC 8032 TEST 1's key. Each
+image sits in a buffer exactly the region's size, so AddressSanitizer fails any
+read past it. A good image passes, including one filling the region exactly;
+then each check fails on its own: erased or zeroed flash and a wrong magic,
+header version or header size; a program one byte too big, a size that would
+wrap, or one too small for its two vectors; another load address, as when boot
+stage 2's rules meet a boot stage 2 image; another key, a missing signature, and
+every third bit of the header, program and signature flipped in turn, which
+takes about 2.5 s; and a signed image with a bad stack pointer or reset handler.
+A raised version, a changed reserved byte and a shrunk size each fail the
+signature, because the header is signed. The version passes at the minimum and
+is too old below it, with its version still reported; raising the version to get
+past the minimum fails the signature, which is checked first. Then the shared
+vectors: both images pass, Monocypher derives the same public key from the
+vector's seed, and re-signs the application image to the signing script's exact
+signature.
 
 `tests/unit/test_boot_counter.c` (11 tests) checks how the version
 counter's records are read: erased flash is 0, the highest version wins
@@ -616,6 +620,20 @@ refused on its own when wrong, even with a correct CRC. Every flipped bit
 is refused. Two buffers stand in for the two copies: writes alternate
 between them, and a write cut short at any of the 20 bytes leaves the
 previous record as the newest.
+
+`tests/unit/test_boot_flash.c` (9 tests) checks how an install finds the
+internal flash sectors to erase: the sector starts match RM0385, every
+sector holds its first and last byte, and a range one byte past a sector
+needs the next. A small application needs only sector 5 and the whole
+application region sectors 5 to 7. No range in the application region can
+reach the stages or the counter, and empty ranges or ranges past the flash
+are refused.
+
+`ground_station/tests/test_meta_tool.py` (35 tests) checks
+`tools/boot/meta.py` against the C record: the same bytes at the same
+offsets, every slot combination read back, every flipped bit and an unknown
+slot refused, the same choice of copy, and a load file that leaves copy 2
+erased.
 
 `tests/unit/test_boot_vectors.c` (8 tests) checks `boot_vectors_ok()`: a
 linked program passes; erased or zeroed flash fails; the stack pointer must
@@ -645,7 +663,7 @@ They match the generated Makefile's, with the additions marked **Added**.
 | Dead code removal | `-fdata-sections -ffunction-sections`, `--gc-sections` | Unused functions and data are dropped at link time |
 | C library | newlib-nano (`-specs=nano.specs`), `-lc -lm -lnosys` | From CubeMX |
 | Linker script | `build/<program>/<program>.ld` | **Changed:** CubeMX's `STM32F746xx_FLASH.ld` with the FLASH region moved; see [Bootloader stages](#bootloader-stages) |
-| Vector table | `-DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=...` | **Added** for stage 2 and the application, so CubeMX's `SystemInit` sets `VTOR` to their own table |
+| Vector table | `-DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=...` | **Added** for boot stage 2 and the application, so CubeMX's `SystemInit` sets `VTOR` to their own table |
 | Memory report | `-Wl,--print-memory-usage` | Printed on every link |
 | Compiler path | `arm-none-eabi-gcc` from `PATH`, or `make GCC_PATH=...` | As in the generated Makefile |
 
@@ -726,7 +744,7 @@ In `build/app/`, which `.gitignore` excludes:
 | File | What it is | Used by |
 | ---- | ---------- | ------- |
 | `kepler_demo_app.elf` | Program with debug symbols | Ozone, `make size`, GDB |
-| `kepler_demo_app.hex` | Intel HEX image, with addresses, unsigned | Nothing since Dec 12; stage 2 will refuse it |
+| `kepler_demo_app.hex` | Intel HEX image, with addresses, unsigned | Nothing since Dec 12; boot stage 2 will refuse it |
 | `kepler_demo_app.bin` | Raw image, no addresses | The signing script |
 | `kepler_demo_app_signed.bin`, `.hex` | The signed image; see [Signing](#signing) | `tools/debug/flash_app.jlink`, later TFTP updates |
 | `kepler_demo_app.map` | Linker map: where every symbol went | Checking memory placement |

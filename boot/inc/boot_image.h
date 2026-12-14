@@ -1,9 +1,10 @@
 /*
  * boot_image.h: check a signed image before running it.
  *
- * Stage 1 checks the stage 2 image with this, and stage 2 the application
- * image. An image is a 512-byte header, the program as linked, then a
- * 64-byte Ed25519 signature over the header and the program. See
+ * Boot stage 1 checks the boot stage 2 image with this, and boot stage 2
+ * the application image. An image is a 512-byte header, the program as
+ * linked, then a 64-byte Ed25519 signature over the header and the
+ * program. See
  * documentation/system_memory.md#the-signed-images for the format and the
  * order of the checks.
  *
@@ -69,8 +70,8 @@ typedef struct {
  *   3. load address: rules->load_address;
  *   4. the Ed25519 signature over the header and the program;
  *   5. the program's vector table, with boot_vectors_ok();
- *   6. the version: at least rules->min_version. Stage 2 sets it from the
- *      version counter (see boot_counter.h); stage 1 leaves it 0.
+ *   6. the version: at least rules->min_version. Boot stage 2 sets it from the
+ *      version counter (see boot_counter.h); boot stage 1 leaves it 0.
  * info may be NULL. Reads no byte past the region.
  */
 boot_image_result_t boot_image_check(const uint8_t *image,

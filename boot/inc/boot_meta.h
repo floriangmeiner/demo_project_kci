@@ -18,7 +18,7 @@
  *        6     2  size, 20
  *        8     4  sequence
  *       12     1  good slot: the last confirmed image
- *       13     1  pending slot: written, waiting for stage 2 to install it
+ *       13     1  pending slot: written, waiting for boot stage 2 to install it
  *       14     1  trial slot: installed, waiting for the application to
  *                 confirm it
  *       15     1  reserved, 0
@@ -28,7 +28,7 @@
  * which is what erased flash reads as.
  *
  * QSPI isn't protected, so the metadata is only a hint: whatever it says,
- * stage 2 still checks an image's signature and version before running it.
+ * boot stage 2 still checks an image's signature and version before running it.
  * See documentation/system_boot.md#updates-and-recovery.
  *
  * The encoding and the choice between copies are plain C, for the host unit

@@ -263,10 +263,10 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
   - ~~**Diagram:** it shows old task names and a TrustZone key store, which
     this chip doesn't have.~~ Done Nov 5: it now shows the current threads, the
     two boot stages and the ATECC608.
-  - **R1:** stage 1 verifies every image, but the design has stage 2 verify the
-    application.
+  - **R1:** boot stage 1 verifies every image, but the design has boot stage 2
+    verify the application.
   - **R2:** the key hash is in OTP, but the design keeps the public key in
-    write-protected stage 1.
+    write-protected boot stage 1.
 - [ ] **Should these threat model requirements be built, or marked as known
       limits?**
   - ~~**R12:** relies on FreeRTOS-MPU, but the build uses the non-MPU

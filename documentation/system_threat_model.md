@@ -40,10 +40,10 @@ Ground segment
                                                            v
 Space segment (STM32F746G-DISCO)
 +------------------------------------------------------------------------+
-| Stage 1 boot: immutable root of trust, holds the Ed25519 public key    |
-|      | verifies stage 2                                                |
+| Boot stage 1: immutable root of trust, holds the Ed25519 public key    |
+|      | verifies boot stage 2                                           |
 |      v                                                                 |
-| Stage 2 boot: copies QSPI slot A or B to internal flash, verifies the  |
+| Boot stage 2: copies QSPI slot A or B to internal flash, verifies the  |
 |      | copy and its version                                            |
 |      v                                                                 |
 | Application (FreeRTOS, started by defaultTask)                         |
@@ -66,18 +66,18 @@ Space segment (STM32F746G-DISCO)
 
 ## 2. Assets
 
-| ID | Asset                        | Property that matters            |
-| -- | ---------------------------- | -------------------------------- |
-| A1 | Firmware signing private key | Confidentiality (offline only)   |
-| A2 | Boot root of trust: stage 1  | Integrity, immutability          |
-|    | and the public key it trusts |                                  |
-| A3 | Firmware images (A/B slots)  | Integrity, authenticity          |
-| A4 | Anti-rollback version state  | Integrity, monotonic             |
-| A5 | Device long-term link key    | Confidentiality, non-export      |
-| A6 | Session keys and nonces      | Confidentiality, uniqueness      |
-| A7 | Telecommands (uplink)        | Integrity, authenticity, fresh   |
-| A8 | Telemetry (downlink)         | Integrity, then confidentiality  |
-| A9 | Satellite availability       | Must always boot something good  |
+| ID | Asset                            | Property that matters           |
+| -- | -------------------------------- | ------------------------------- |
+| A1 | Firmware signing private key     | Confidentiality (offline only)  |
+| A2 | Boot root of trust: boot stage 1 | Integrity, immutability         |
+|    | and the public key it trusts     |                                 |
+| A3 | Firmware images (A/B slots)      | Integrity, authenticity         |
+| A4 | Anti-rollback version state      | Integrity, monotonic            |
+| A5 | Device long-term link key        | Confidentiality, non-export     |
+| A6 | Session keys and nonces          | Confidentiality, uniqueness     |
+| A7 | Telecommands (uplink)            | Integrity, authenticity, fresh  |
+| A8 | Telemetry (downlink)             | Integrity, then confidentiality |
+| A9 | Satellite availability           | Must always boot something good |
 
 Note that commands (A7) are the crown jewel of a real mission. A forged
 command can deorbit or burn out a spacecraft; leaked telemetry usually
@@ -135,8 +135,9 @@ Each requirement names the threats it answers.
 
 | ID  | Requirement                                  | Threats      |
 | --- | -------------------------------------------- | ------------ |
-| R1  | Immutable stage 1 verifies a signature on    | T3, T4       |
-|     | every image before running it (signed boot)  |              |
+| R1  | Immutable boot stage 1 verifies a            | T3, T4       |
+|     | signature on every image before running it   |              |
+|     | (signed boot)                                |              |
 | R2  | The trusted public key (or its hash) cannot  | T4, T5       |
 |     | be rewritten after provisioning              |              |
 | R3  | Reject any image older than the stored       | T3           |
@@ -159,8 +160,9 @@ Each requirement names the threats it answers.
 |     | the application or over the debug port       |              |
 | R11 | Debug and readout locked at RDP level 1 in   | T4           |
 |     | the "flight" build. **Never RDP level 2.**   |              |
-| R12 | Stage 1 and key regions write-protected;     | T4, T5       |
-|     | MPU keeps app tasks out of boot and key RAM  |              |
+| R12 | Boot stage 1 and key regions                 | T4, T5       |
+|     | write-protected; MPU keeps app tasks out of  |              |
+|     | boot and key RAM                             |              |
 | R13 | Log security events (bad signature, replay,  | All          |
 |     | bad tag, rollback attempt) to persistent     |              |
 |     | storage and downlink them                    |              |
@@ -176,7 +178,7 @@ attackers but with a stated limit.
 | R1  | SW verify (Ed25519 or P-256)   | HW PKA verify; ST or OEM         |
 |     |                                | immutable root of trust          |
 | R2  | Key hash in OTP + write        | Provisioned into secure option   |
-|     | protection on stage 1          | bytes and the RoT, then locked   |
+|     | protection on boot stage 1     | bytes and the RoT, then locked   |
 | R3  | Partial, on purpose: erasable  | Counter in secure flash behind   |
 |     | flash sector 3; OTP for        | TrustZone                        |
 |     | production. See section 10     |                                  |
@@ -193,8 +195,8 @@ attackers but with a stated limit.
 |     | it as an oracle                |                                  |
 | R11 | RDP level 1 (partial,          | Product state "Closed" with a    |
 |     | glitchable)                    | regression password              |
-| R12 | Partial: WRP on stage 1; the   | TrustZone + MPU                  |
-|     | MPU blocks code in RAM and     |                                  |
+| R12 | Partial: WRP on boot stage 1;  | TrustZone + MPU                  |
+|     | the MPU blocks code in RAM and |                                  |
 |     | writes to flash, but every     |                                  |
 |     | thread is privileged, so it    |                                  |
 |     | doesn't separate threads       |                                  |
@@ -261,7 +263,7 @@ arrive this week.
 | Memory | STM32F746 internal flash | STM32F746 OTP area |
 | Place | Sector 3, `0x08018000` to `0x0801FFFF`, 32 KB | Part of the 1 KB at `0x1FF0F000`, for example blocks 4 to 15 |
 | Set in | `COUNTER_START`, `COUNTER_SIZE` and `COUNTER_SECTOR` in `mk/layout.mk` | A release build switch, not yet written |
-| Written by | Stage 2 only, after a good check | Stage 2 only, after the application confirms itself |
+| Written by | Boot stage 2 only, after a good check | Boot stage 2 only, after the application confirms itself |
 | Erased by | `make counter-reset` (the J-Link), or any code that drives the flash controller | Nothing: OTP can't be erased |
 | Room | 8,192 raises, then the sector is erased and starts again | About 192 raises for the life of the device |
 
@@ -271,20 +273,20 @@ is compared with.
 
 ### What the demo does
 
-Stage 2 keeps the lowest application version it accepts in sector 3 of
+Boot stage 2 keeps the lowest application version it accepts in sector 3 of
 internal flash, `0x08018000`, 32 KB. The sector is a list of 32-bit
 records. Each record holds a version, inverted, so erased flash
 (`0xFFFFFFFF`) reads as version 0. The counter is the highest version in
 the list.
 
-- Stage 2 reads the counter, then refuses an application whose version is
+- Boot stage 2 reads the counter, then refuses an application whose version is
   lower, with `BOOT_IMAGE_TOO_OLD`. The version is read only after the
   signature check, so it can't be edited to get past the counter.
-- After a good check, stage 2 writes the application's version into the next
-  erased record if it is higher than the counter, then starts the
+- After a good check, boot stage 2 writes the application's version into the
+  next erased record if it is higher than the counter, then starts the
   application.
 - `make counter-reset` erases sector 3 with the J-Link, which sets the
-  counter back to 0. A board needs it once, before stage 2 first uses the
+  counter back to 0. A board needs it once, before boot stage 2 first uses the
   counter, because sector 3 may still hold old code. Old code reads as a
   very high counter that refuses every image.
 
@@ -303,7 +305,7 @@ tests) and `boot/src/boot_counter_flash.c` (writing them on the board).
 | Weakness | Who can use it | Production answer |
 | -------- | -------------- | ----------------- |
 | Sector 3 can be erased, which lowers the counter to 0 | Anyone with the debugger (T4); code that can drive the flash controller (T5) | OTP, which can't be erased |
-| When all 8,192 records are used, stage 2 erases the sector before writing; a reset in between loses the counter | Someone who can cut the power at that moment, after 8,192 raises | OTP isn't erased, so there is no window |
+| When all 8,192 records are used, boot stage 2 erases the sector before writing; a reset in between loses the counter | Someone who can cut the power at that moment, after 8,192 raises | OTP isn't erased, so there is no window |
 | The counter is raised before the application confirms itself | Nobody; but a bad update can't fall back to the older image | Raise it only after the confirm step (Slice 6) |
 | A failed write still starts the application | Nobody; the counter just stays lower | Record the failure and report it in telemetry (R13) |
 
@@ -317,7 +319,7 @@ Erasing sector 3 takes one of two things:
   in the supply chain. Readout protection level 1 (R11) and
   write protection (R12) are meant to close that window before launch.
 - **Code on the STM32.** Any code running on the chip can unlock the flash
-  controller and erase sector 3. Today that means stage 2, which only ever
+  controller and erase sector 3. Today that means boot stage 2, which only ever
   writes the counter, or a bug in the application that an attacker can use
   to run code (T5). The planned MPU setup blocks flash writes from the
   application, which narrows this.
@@ -334,7 +336,7 @@ that slice is done, check:
   never erase or program internal flash sector 3, whatever the image's
   length, address or block number says;
 - whether the code that writes flash is in the application, where an
-  application bug could reach it, or only in stage 2;
+  application bug could reach it, or only in boot stage 2;
 - that the MPU still blocks flash writes from every application thread
   while an update runs;
 - that a rejected or interrupted transfer leaves the counter unchanged;
@@ -363,7 +365,7 @@ words unchanged. Only two things differ:
 
 - the records start in OTP, not at `0x08018000`;
 - there is no erase. When every record is used, the counter stays at its
-  last value, and stage 2 reports that it couldn't raise it.
+  last value, and boot stage 2 reports that it couldn't raise it.
 
 Each word is written once, from erased to its value, which the flash
 controller allows.
@@ -380,13 +382,13 @@ bytes, and raise that only when a release fixes a security flaw. Ordinary
 releases keep the same security version, so they install without using
 OTP.
 
-**Raise only after the confirm step.** OTP can't be lowered. If stage 2
+**Raise only after the confirm step.** OTP can't be lowered. If boot stage 2
 raised the counter before a new image proved itself, a bad update could
 never fall back to the previous image. Raise it only after the application
 confirms itself (R4, Slice 6), and keep the previous slot until then.
 
 **Lock everything around it.** The counter is only as strong as the code
-that reads it: write-protect stage 1 and stage 2 (R12), set readout
+that reads it: write-protect boot stages 1 and 2 (R12), set readout
 protection level 1 (R11, **never level 2**), and refuse the test boot key in
 a release build.
 

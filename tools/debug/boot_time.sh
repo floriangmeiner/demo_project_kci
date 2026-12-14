@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Measures how long the bootloader stages take, on the board, with the
-# J-Link: from reset until stage 2 jumps to the application.
+# J-Link: from reset until boot stage 2 jumps to the application.
 #
 #   tools/debug/boot_time.sh        # from the repo root, after make flash-boot
 #                                   # and make flash
 #
 # Resets the board, zeroes the DWT cycle counter, sets a breakpoint on
-# stage 2's call to boot_jump(), runs, and reads the counter and
+# boot stage 2's call to boot_jump(), runs, and reads the counter and
 # stage2_report when it stops. The stages run at 16 MHz, so 16 cycles are
 # 1 µs. The board then runs on into the application.
 #
@@ -56,12 +56,12 @@ check=$(awk -v a="${report^^}" '$1 == a && $2 == "=" { print $5 }' <<<"$out")
 
 if [[ $status -ne 0 || -z $total || -z $check ]]; then
   echo "$out"
-  echo "No cycle count read: did stage 2 reach boot_jump? See above." >&2
+  echo "No cycle count read: did boot stage 2 reach boot_jump? See above." >&2
   exit 1
 fi
 
 ms() { awk -v c=$((16#$1)) 'BEGIN { printf "%11d cycles %8.1f ms", c, c / 16000 }'; }
 echo "At 16 MHz:"
-echo "  reset to stage 2's check: $(ms "$(printf '%X' $((16#$total - 16#$check)))")"
-echo "  stage 2 checking the app: $(ms "$check")"
-echo "  reset to stage 2's jump:  $(ms "$total")"
+echo "  reset to boot stage 2's check: $(ms "$(printf '%X' $((16#$total - 16#$check)))")"
+echo "  boot stage 2 checking the app: $(ms "$check")"
+echo "  reset to boot stage 2's jump:  $(ms "$total")"

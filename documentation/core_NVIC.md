@@ -50,7 +50,7 @@ priority 0.
 **The bootloader stages** use one interrupt, SysTick, to flash the boot
 state LEDs (see [Boot state LEDs](system_boot.md#boot-state-leds)). It
 ticks every 1 ms at the 16 MHz the stages run at, at its reset priority of
-0, and nothing else is enabled. Stage 2 turns it off and clears any pending
+0, and nothing else is enabled. Boot stage 2 turns it off and clears any pending
 SysTick before jumping to the application, which sets SysTick up again for
 FreeRTOS.
 

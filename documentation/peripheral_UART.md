@@ -50,7 +50,7 @@ to exist:
 
 **Proposed use: an always-available console.**
 
-- **Output:** boot messages from stage 1 and stage 2 (which image was chosen and
+- **Output:** boot messages from boot stages 1 and 2 (which image was chosen and
   why), plus short status lines from the application, such as link up, CAN
   module lost and version.
 - **Input:** a few read-only commands typed in a terminal, such as `status` and

@@ -12,24 +12,26 @@ The firmware is three separate programs, each with its own linker script.
 
 | Program     | What it does                                                         | Runs from                     |
 | ----------- | -------------------------------------------------------------------- | ----------------------------- |
-| Stage 1     | First code after reset. Checks stage 2's signature, then starts it. Changed only with the J-Link | Internal flash, `0x08000000`  |
-| Stage 2     | The main bootloader. Checks the application and starts it; from Slice 6 it also picks a slot and copies the image to internal flash | Internal flash: image at `0x08020000`, code from `0x08020200` |
+| Boot stage 1     | First code after reset. Checks boot stage 2's signature, then starts it. Changed only with the J-Link | Internal flash, `0x08000000`  |
+| Boot stage 2     | The main bootloader. Checks the application and starts it; from Slice 6 it also picks a slot and copies the image to internal flash | Internal flash: image at `0x08020000`, code from `0x08020200` |
 | Application | FreeRTOS, CAN and the encrypted link                                 | Internal flash: image at `0x08040000`, code from `0x08040200` |
 
-Two bootloader stages mean stage 2, the larger and more complicated one, can be
-fixed and replaced later, while stage 1 stays the fixed root of trust. Stage 1
-is kept small so it's unlikely to need a fix, and only the J-Link can change
-it: it's write-protected, and nothing on the board writes its sectors.
+Two bootloader stages mean boot stage 2, the larger and more complicated one,
+can be fixed and replaced later, while boot stage 1 stays the fixed root of
+trust. Boot stage 1 is kept small so it's unlikely to need a fix, and only the
+J-Link can change it: it's write-protected, and nothing on the board writes its
+sectors.
 
-Stage 2 is a signed image in the same format as the application, so a stage 2
-that has been changed, or signed with the wrong key, never runs. See [The
-signed images](system_memory.md#the-signed-images).
+Boot stage 2 is a signed image in the same format as the application, so a boot
+stage 2 that has been changed, or signed with the wrong key, never runs. See
+[The signed images](system_memory.md#the-signed-images).
 
-> **Schedule, Dec 11:** Slice 4 builds both stages, with stage 2 checking the
-> application in internal flash, and loads all three programs with the J-Link.
-> Slice 6 adds slots A and B in QSPI with recovery, and Slice 7 adds TFTP
-> updates of the application. Installing a new stage 2 without the J-Link isn't
-> scheduled. See [PLAN.md](../PLAN.md#slice-4-week-of-dec-14-signed-boot).
+> **Schedule, Dec 11:** Slice 4 builds both stages, with boot stage 2 checking
+> the application in internal flash, and loads all three programs with the
+> J-Link. Slice 6 adds slots A and B in QSPI with recovery, and Slice 7 adds
+> TFTP updates of the application. Installing a new boot stage 2 without the
+> J-Link isn't scheduled. See
+> [PLAN.md](../PLAN.md#slice-4-week-of-dec-14-signed-boot).
 
 ## Slots A and B
 
@@ -39,8 +41,8 @@ each holds a signed copy of the application.
 ```text
 Internal flash                         QSPI flash
 +------------------+                   +------------------------+
-| Stage 1          |                   | Slot A: application v1 |
-| Stage 2          | <-- reads slots --| Slot B: application v2 |
+| Boot stage 1     |                   | Slot A: application v1 |
+| Boot stage 2     | <-- reads slots --| Slot B: application v2 |
 | Application      | <-- copies the    +------------------------+
 | (running copy)   |     chosen one
 +------------------+
@@ -56,11 +58,11 @@ slot.
 ```text
 Reset
   |
-Stage 1 (changed only with the J-Link)
-  |  Check stage 2's header and signature
+Boot stage 1 (changed only with the J-Link)
+  |  Check boot stage 2's header and signature
   |  Bad: stop, flash the error LEDs and report the reason
   |
-Stage 2
+Boot stage 2
   |  Install a pending update, if there is one (see below)
   |  Check the application's signature and version
   |  Bad: restore the last good image, or stop if there is none
@@ -69,9 +71,9 @@ Application
   |  Runs its startup checks, then confirms itself as good
 ```
 
-Each step checks the next one before running it, so trust starts at stage 1.
-Stage 1 is protected by flash write-protection, the MPU and readout protection
-level 1.
+Each step checks the next one before running it, so trust starts at boot stage
+1. Boot stage 1 is protected by flash write-protection, the MPU and readout
+protection level 1.
 
 ## What gets checked
 
@@ -93,15 +95,15 @@ difference, so the stages build at `-O2`, while the application stays at
 CubeMX's `-Og`.
 
 Measured on Dec 13, 2026 with `tools/debug/boot_time.sh`, from reset until
-stage 2 jumps to the application. The application image was 131,920 bytes
-and the stage 2 image 16,620 bytes:
+boot stage 2 jumps to the application. The application image was 131,920 bytes
+and the boot stage 2 image 16,620 bytes:
 
-| Optimization | Up to stage 2's check | Stage 2's check | Reset to application |
+| Optimization | Up to boot stage 2's check | Boot stage 2's check | Reset to application |
 | ------------ | --------------------- | --------------- | -------------------- |
 | `-Og`        | 1.30 s                | 5.01 s          | 6.31 s               |
 | `-O2`        | 0.53 s                | 2.25 s          | 2.78 s               |
 
-"Up to stage 2's check" is mostly stage 1 checking stage 2.
+"Up to boot stage 2's check" is mostly boot stage 1 checking boot stage 2.
 
 `-O2` speeds up both parts of a check:
 
@@ -111,7 +113,7 @@ and the stage 2 image 16,620 bytes:
 | Ed25519 signature check, once per image | 0.76 s | 0.28 s |
 
 Estimated boot times for larger applications follow from those two rows,
-with the same stage 2. They are worked out, not measured:
+with the same boot stage 2. They are worked out, not measured:
 
 | Application image | `-Og` | `-O2` |
 | ----------------- | ----- | ----- |
@@ -122,7 +124,7 @@ with the same stage 2. They are worked out, not measured:
 
 Turning on the caches would hardly help: at 16 MHz the flash needs no wait
 states, so it already keeps up with the CPU. A faster boot would need a
-faster clock in the stages, and stage 2 would then have to switch back to
+faster clock in the stages, and boot stage 2 would then have to switch back to
 the internal oscillator before the jump, because the application's clock
 setup expects to start from it.
 
@@ -130,7 +132,7 @@ setup expects to start from it.
 
 | Location            | Contents                           |
 | ------------------- | ---------------------------------- |
-| Internal flash      | Stage 1, stage 2, running application |
+| Internal flash      | Boot stage 1, boot stage 2, running application |
 | QSPI flash (16 MB)  | Slot A, slot B, update metadata    |
 
 The application always runs from internal flash.
@@ -140,11 +142,50 @@ The application always runs from internal flash.
 1. The Pi sends a new signed image over TFTP, and the application writes it to a
    free QSPI slot. See
    [peripheral_ETH.md](peripheral_ETH.md#loading-firmware-images-with-tftp).
-2. Stage 2 verifies it, copies it to internal flash and verifies the copy.
+2. Boot stage 2 verifies it, copies it to internal flash and verifies the copy.
 3. The new application starts and has to confirm itself as good.
 4. If it does, the update is kept and the version counter goes up.
 5. If it resets without confirming, for example from a crash or a watchdog
-   timeout, stage 2 restores the last good image from the other slot.
+   timeout, boot stage 2 restores the last good image from the other slot.
+
+Step 2 works since Dec 14, 2026, with images loaded into the slots through
+the J-Link by `tools/debug/slots.sh` until TFTP arrives. Steps 3 to 5 are
+still to come.
+
+### Installing an update
+
+Boot stage 2 reads the [update metadata](system_memory.md#the-update-metadata)
+at every boot. If a slot is pending, `boot_install()` in
+`boot/src/boot_install.c`:
+
+1. Checks the image where it lies in QSPI, with the same rules as the
+   running copy: signature, load address and the version counter. A refused
+   image leaves internal flash untouched.
+2. Erases only the internal sectors the image needs, from sector 5, with
+   `boot/src/boot_flash_hw.c`. Sectors 0 to 4, the stages and the version
+   counter, are never touched.
+3. Copies the image word by word.
+4. Checks the copy where it will run, because QSPI could change between the
+   two reads, and the copy itself could fail.
+
+Then boot stage 2 writes the metadata: nothing pending, and after a good install
+the slot is on trial. A refused image only loses its pending mark, and stage
+2 checks and starts the image already in internal flash, as on any boot.
+
+The version counter isn't raised while a slot is on trial, so the previous
+image can still be restored. The confirm step will raise it.
+
+What happens when it goes wrong, until the confirm and recovery step:
+
+| What fails | Result |
+| ---------- | ------ |
+| The slot's image is refused | The old image runs; `install` is 1 |
+| Power is cut during the erase or the copy | The update is still pending, and the next boot installs it again |
+| Erasing, programming or the copy's check fails | No good image in internal flash, and boot stage 2 stops; restoring the good slot comes with the recovery step |
+
+An install of the 131,936-byte application took 7.0 s from reset to the
+jump on Dec 14, 2026, against 2.8 s for a normal boot: the image is checked
+twice, and the erase and copy take the rest.
 
 ## Boot state LEDs
 
@@ -159,8 +200,8 @@ link's inputs and outputs are on the CAN module.
 
 | State | Red | Green | Driven by |
 | ----- | --- | ----- | --------- |
-| In the bootloader | Flashing | Flashing, together with red | Stage 2 |
-| Bootloader error: no valid image, or a check failed | Flashing | Flashing, opposite to red | Stage 1 or stage 2 |
+| In the bootloader | Flashing | Flashing, together with red | Boot stage 2 |
+| Bootloader error: no valid image, or a check failed | Flashing | Flashing, opposite to red | Boot stage 1 or boot stage 2 |
 | Application from slot A running | Off | On | Application |
 | Application from slot B running | On | Off | Application |
 
@@ -183,23 +224,23 @@ link's inputs and outputs are on the CAN module.
 **How it's built** (Dec 13, 2026). `boot/src/boot_leds.c`, shared by both
 stages, drives the pins with plain register writes and flashes them from a
 1 ms SysTick interrupt: 250 ms on, 250 ms off. The interrupt keeps them
-flashing during stage 2's 2.8 s signature check, which a polling loop
+flashing during boot stage 2's 2.8 s signature check, which a polling loop
 couldn't.
 
-- Stage 1 leaves the LEDs off on a good boot, and flashes them alternately
+- Boot stage 1 leaves the LEDs off on a good boot, and flashes them alternately
   on an error. Its own check takes about 0.5 s, so both LEDs stay off for
   that long after reset.
-- Stage 2 flashes them together from its first line, through the check and
+- Boot stage 2 flashes them together from its first line, through the check and
   any hold, then stops SysTick and turns them off before the jump. On an
   error it flashes them alternately.
 - The hold runs after the check: `make BOOT_HOLD_MS=3000 flash-boot` adds
   3 s, and B1 adds as long as it's held. Holding B1 from reset keeps the
-  board in stage 2 until it's released.
+  board in boot stage 2 until it's released.
 - The application turns green on and red off in `main()`, right after
   CubeMX's GPIO setup.
 
 Checked on the board, first by reading `GPIOI_ODR` with the J-Link: both
-off in stage 1, both on together in stage 2, green alone in the
+off in boot stage 1, both on together in boot stage 2, green alone in the
 application, and red and green alternating with a tampered application.
 Then with the LEDs wired: both flash, then green stays on, and holding B1
 at reset keeps them flashing until it's let go.

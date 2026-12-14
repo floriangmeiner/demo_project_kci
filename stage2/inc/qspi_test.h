@@ -1,5 +1,5 @@
 /*
- * qspi_test.h: stage 2's QSPI flash self-test, built only with
+ * qspi_test.h: boot stage 2's QSPI flash self-test, built only with
  * make QSPI_TEST=1 flash-boot. A bring-up check for boot_qspi.c, never in
  * a normal build.
  *

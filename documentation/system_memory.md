@@ -12,7 +12,7 @@ bootloader stages.
 
 | Memory             | Size   | On which bus    | Contents                                          |
 | ------------------ | ------ | --------------- | ------------------------------------------------- |
-| Internal flash     | 1 MB   | Inside the STM32 | Stage 1, stage 2, provisioning data, running application |
+| Internal flash     | 1 MB   | Inside the STM32 | Boot stage 1, boot stage 2, provisioning data, running application |
 | QSPI flash         | 16 MB  | QSPI            | Update images in slots A and B, update metadata   |
 | ATECC608           | 16 slots | I2C           | Device private key, optional counter              |
 | OTP                | 1 KB   | Inside the STM32 | Unused; the version counter in a production build |
@@ -27,13 +27,13 @@ sector boundaries.
 
 | Sector | Address      | Size   | Contents                                               |
 | ------ | ------------ | ------ | ------------------------------------------------------ |
-| 0-1    | `0x08000000` | 64 KB  | Stage 1 and the boot public key (write-protected)      |
+| 0-1    | `0x08000000` | 64 KB  | Boot stage 1 and the boot public key (write-protected)      |
 | 2      | `0x08010000` | 32 KB  | Reserved for provisioning data; not built              |
 | 3      | `0x08018000` | 32 KB  | The version counter (erasable: a demo, not production) |
-| 4      | `0x08020000` | 128 KB | The signed stage 2 image                               |
+| 4      | `0x08020000` | 128 KB | The signed boot stage 2 image                               |
 | 5-7    | `0x08040000` | 768 KB | The signed application image                           |
 
-- **Stage 1** is the code at the reset address, so it goes in sector 0. Two
+- **Boot stage 1** is the code at the reset address, so it goes in sector 0. Two
   sectors leave room: it needs Monocypher's signature check and SHA-512, a
   few GPIO pins and its own startup, and Monocypher as a whole is about 47 KB
   in the application build. It's changed only with the J-Link.
@@ -41,26 +41,26 @@ sector boundaries.
   public key. That key is built into the application for now, which the
   boot signature covers, so nothing needs this sector yet.
 - **Sector 3** holds the version counter since Dec 13: a list of 32-bit
-  records, each a version written by stage 2. It's erasable on purpose, so
+  records, each a version written by boot stage 2. It's erasable on purpose, so
   testing burns no OTP; that is a weakness a production build must not
   have. See [Version
   counter](system_threat_model.md#10-version-counter).
-- **Stage 2** has sector 4 to itself, so replacing it erases only that
+- **Boot stage 2** has sector 4 to itself, so replacing it erases only that
   sector. It needs the same signature check, and from Slice 6 the QSPI
   driver and the copy into internal flash, so 128 KB leaves room.
 - **The application** has sectors 5 to 7, the largest, so erasing it never
   touches either stage. Its image is limited to the 768 KB it runs from.
-- **Write protection** later covers sectors 0 and 1, so code can't rewrite
-  stage 1 or its key. Stage 2 isn't write-protected, so it can be replaced;
-  stage 1's signature check is what protects it.
+- **Write protection** later covers sectors 0 and 1, so code can't rewrite boot
+  stage 1 or its key. Boot stage 2 isn't write-protected, so it can be replaced;
+  boot stage 1's signature check is what protects it.
 
 ### The signed images
 
-Stage 2 and the application use the same image format, signed with the same
-boot key. Stage 1 checks the stage 2 image, and stage 2 checks the
-application image, with the same code. An image is a 512-byte header, then
-the program as linked, then a 64-byte Ed25519 signature over everything
-before it. For the application:
+Boot stage 2 and the application use the same image format, signed with the same
+boot key. Boot stage 1 checks the boot stage 2 image, and boot stage 2 checks
+the application image, with the same code. An image is a 512-byte header, then
+the program as linked, then a 64-byte Ed25519 signature over everything before
+it. For the application:
 
 ```text
 0x08040000  +---------------------------+
@@ -73,8 +73,8 @@ before it. For the application:
             +---------------------------+
 ```
 
-The stage 2 image has the same shape at `0x08020000`, with stage 2 linked at
-`0x08020200`.
+The boot stage 2 image has the same shape at `0x08020000`, with boot stage 2
+linked at `0x08020200`.
 
 - **The signature covers one continuous block,** the header and the
   program, so it's checked with a single call to Monocypher's
@@ -87,7 +87,7 @@ The stage 2 image has the same shape at `0x08020000`, with stage 2 linked at
   is 512 bytes, most of it reserved.
 - **The signature goes after the program,** where the header's Image size
   says. The largest application is 786,432 - 512 - 64 = 785,856 bytes, and
-  the largest stage 2 is 131,072 - 512 - 64 = 130,496 bytes.
+  the largest boot stage 2 is 131,072 - 512 - 64 = 130,496 bytes.
 
 All fields are little-endian, like the CPU:
 
@@ -98,12 +98,12 @@ All fields are little-endian, like the CPU:
 | 6 | 2 | Header size | `512` |
 | 8 | 4 | Image size | Bytes of program after the header, not counting the signature |
 | 12 | 4 | Version | The image's version |
-| 16 | 4 | Load address | Where the program is linked: `0x08020200` for stage 2, `0x08040200` for the application |
+| 16 | 4 | Load address | Where the program is linked: `0x08020200` for boot stage 2, `0x08040200` for the application |
 | 20 | 492 | Reserved | All zeros |
 
 The header is read before the signature has been checked, so every field is
-untrusted until then. Stage 1 checking stage 2, and stage 2 checking the
-application, both check in this order:
+untrusted until then. Boot stage 1 checking boot stage 2, and boot stage 2
+checking the application, both check in this order:
 
 1. Magic, header version and header size.
 2. Image size: the program and the signature must fit in the image's
@@ -112,12 +112,12 @@ application, both check in this order:
 4. The signature, over the 512 + Image size bytes.
 5. That the vector table's stack pointer is in RAM and its reset handler is
    inside the program, before jumping.
-6. The version: at least the version counter, for the application only.
-   Stage 1 doesn't check stage 2's version, because only the J-Link installs
-   stage 2 for now. A refused image gives `BOOT_IMAGE_TOO_OLD`.
+6. The version: at least the version counter, for the application only. Boot
+   stage 1 doesn't check boot stage 2's version, because only the J-Link
+   installs boot stage 2 for now. A refused image gives `BOOT_IMAGE_TOO_OLD`.
 
 **Development builds** need both stages on the board, because the
-application no longer starts from the reset address. `make` signs stage 2
+application no longer starts from the reset address. `make` signs boot stage 2
 and every application build with a test boot key from the git-ignored
 `keys/`, like the link's test keys; see
 [Signing](build_system.md#signing). The stages are loaded once, and a
@@ -175,7 +175,7 @@ little-endian:
 | 6 | 2 | Size | `20` |
 | 8 | 4 | Sequence | One higher than the newest valid copy at the time of writing |
 | 12 | 1 | Good slot | The last image the application confirmed |
-| 13 | 1 | Pending slot | An image written and waiting for stage 2 to install it |
+| 13 | 1 | Pending slot | An image written and waiting for boot stage 2 to install it |
 | 14 | 1 | Trial slot | An image installed and waiting for the application to confirm it |
 | 15 | 1 | Reserved | `0` |
 | 16 | 4 | CRC-32 | Of bytes 0 to 15, as in zlib |
@@ -190,16 +190,23 @@ is what erased flash reads as.
   written with the next sequence number and read back. A power cut during
   the write leaves the other copy, the previous record, as the newest.
 - **No valid copy,** as on a fresh board, means no slot is in use, and
-  stage 2 boots the image already in internal flash.
-- **Trust:** the metadata only says where to look. Whatever it says, stage 2
-  checks the image's signature and version before running it.
+  boot stage 2 boots the image already in internal flash.
+- **Trust:** the metadata only says where to look. Whatever it says, boot stage
+  2 checks the image's signature and version before running it.
+- **Used by:** boot stage 2 installs the pending slot and marks it on trial
+  (since Dec 14, 2026; see [Installing an
+  update](system_boot.md#installing-an-update)). The good slot and the
+  confirm step come next.
+- **Tools:** `tools/boot/meta.py` writes and decodes records on the PC, and
+  `tools/debug/slots.sh` loads them, and the slot images, through the
+  J-Link. See [tools/debug/README.md](../tools/debug/README.md#slotssh).
 
 ## Where cryptographic material lives
 
 | Item                               | Location                         | Protection                                 |
 | ---------------------------------- | -------------------------------- | ------------------------------------------ |
 | Boot private key (Ed25519)         | Developer's laptop, never on the board | Kept off the system                  |
-| Boot public key (Ed25519)          | Stage 1 and stage 2 in internal flash | Not secret; must not be replaceable  |
+| Boot public key (Ed25519)          | Boot stages 1 and 2 in internal flash | Not secret; must not be replaceable  |
 | Device private key (P-256)         | ATECC608 slot                    | Generated on the chip, can't be read out   |
 | Device public key (P-256)          | Pi 5 microSD                     | Not secret; must not be replaceable        |
 | Ground station private key (Ed25519) | Pi 5 microSD                   | File permissions only                      |

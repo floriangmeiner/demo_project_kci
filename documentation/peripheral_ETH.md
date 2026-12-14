@@ -147,7 +147,7 @@ Application receives 512-byte blocks and writes them to the inactive QSPI slot
   |
 Application asks for a restart once the transfer is complete
   |
-Stage 2 verifies the signature and version, then installs the image
+Boot stage 2 verifies the signature and version, then installs the image
 ```
 
 Things to design for:
@@ -202,12 +202,12 @@ and the wrong file. Check in layers:
 | Bytes received equal the header length | STM32, at close | Short or overlong transfers |
 | Read the slot back from QSPI and hash it | STM32, after writing | Failed flash programming, block placement bugs |
 | Report the length and hash over the encrypted link, and the daemon compares them with its own | Pi | The wrong file sent, or any mismatch, shown at once |
-| Ed25519 signature over the image | Stage 2, at boot | Tampering, a wrong key, anything the checks above missed |
-| Check again after copying to internal flash | Stage 2 | Copy errors, and the check-then-use gap (threat model R5) |
+| Ed25519 signature over the image | Boot stage 2, at boot | Tampering, a wrong key, anything the checks above missed |
+| Check again after copying to internal flash | Boot stage 2 | Copy errors, and the check-then-use gap (threat model R5) |
 
 The signature check is the security check. The earlier checks give the ground
 station a quick answer before any restart. The application could also run the
-signature check before restarting, using stage 2's code, so a bad image is
+signature check before restarting, using boot stage 2's code, so a bad image is
 refused without a reboot.
 
 **Use binary mode.** Some `tftp` clients default to netascii mode, which

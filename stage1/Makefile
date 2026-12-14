@@ -1,4 +1,4 @@
-# stage1/Makefile: stage 1, the first code after reset.
+# stage1/Makefile: boot stage 1, the first code after reset.
 #
 # Sits at the reset address in sectors 0 and 1, and is changed only with the
 # J-Link. Normally run from the repo root with `make`; running `make` in

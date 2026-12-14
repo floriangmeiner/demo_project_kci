@@ -3,12 +3,12 @@
     python sign_image.py --key keys/boot_test.seed --load-address 0x08040200 \\
         --region-size 786432 --version 1 program.bin image.bin
 
-Run by the stage 2 and application makefiles through uv, because it needs
+Run by the boot stage 2 and application makefiles through uv, because it needs
 the cryptography package; see mk/sign.mk. program.bin is the program as
 linked, from objcopy -O binary, starting at its vector table.
 
 The image is a 512-byte header, the program, then a 64-byte Ed25519
-signature over the header and the program. stage 1 and stage 2 check it
+signature over the header and the program. boot stages 1 and 2 check it
 with boot/src/boot_image.c. The format and the order of the checks are in
 documentation/system_memory.md#the-signed-images.
 

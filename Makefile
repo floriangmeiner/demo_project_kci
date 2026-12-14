@@ -1,16 +1,16 @@
 # Top-level build for the STM32 Secure Telemetry Link firmware.
 #
-#   make          build stage 1, stage 2 and the application into build/,
-#                 and sign stage 2 and the application (needs uv and the
-#                 boot test key from make keys)
+#   make          build boot stages 1 and 2 and the application into
+#                 build/, and sign boot stage 2 and the application (needs
+#                 uv and the boot test key from make keys)
 #   make flash    build, then flash the application through the J-Link
 #   make flash-boot
-#                 build, then flash stage 1 and stage 2 through the J-Link;
+#                 build, then flash boot stages 1 and 2 through the J-Link;
 #                 needed once per board, and after a stage changes
 #   make counter-reset
 #                 erase the version counter (sector 3) through the J-Link,
 #                 so any application version starts again; needed once per
-#                 board before stage 2 uses the counter
+#                 board before boot stage 2 uses the counter
 #   make size     show each program's section sizes
 #   make test     run the C unit tests (into build/test/) and the ground
 #                 station's Python tests (needs uv)

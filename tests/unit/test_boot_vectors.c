@@ -65,7 +65,7 @@ static void test_reset_handler_must_be_inside_the_program(void)
   TEST_ASSERT_FALSE(ok(GOOD_SP, CODE_START + 5u));
   TEST_ASSERT_TRUE(ok(GOOD_SP, CODE_START + 9u));
 
-  /* Before it: stage 2's sector, or the image header */
+  /* Before it: boot stage 2's sector, or the image header */
   TEST_ASSERT_FALSE(ok(GOOD_SP, 0x08020201u));
   TEST_ASSERT_FALSE(ok(GOOD_SP, CODE_START - 1u));
 

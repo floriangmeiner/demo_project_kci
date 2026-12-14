@@ -713,18 +713,18 @@ Wireshark shows only ciphertext. Record clips.
 
 **Estimate:** 4 working days. **Status:** In progress
 
-**Done when:** tampered and old application images and a tampered stage 2 are
-refused, and the LEDs show the boot state. Record clips. **This completes the
-core milestone (Dec 18).**
+**Done when:** tampered and old application images and a tampered boot stage 2
+are refused, and the LEDs show the boot state. Record clips. **This completes
+the core milestone (Dec 18).**
 
-Two bootloader stages, added to this slice on Dec 11. Stage 1 is changed only
-with the J-Link and checks stage 2's signature. Stage 2 checks the application
-in internal flash. All three are loaded with the J-Link, so this slice doesn't
-need QSPI. See [system_boot.md](documentation/system_boot.md).
+Two bootloader stages, added to this slice on Dec 11. Boot stage 1 is changed
+only with the J-Link and checks boot stage 2's signature. Boot stage 2 checks
+the application in internal flash. All three are loaded with the J-Link, so this
+slice doesn't need QSPI. See [system_boot.md](documentation/system_boot.md).
 
 - [x] Design the internal flash layout: both stages and the application (1 MB,
-      single bank, uneven sectors). Done Dec 11: stage 1 in sectors 0 and
-      1, the signed stage 2 image in sector 4 with stage 2 linked at
+      single bank, uneven sectors). Done Dec 11: boot stage 1 in sectors 0 and
+      1, the signed boot stage 2 image in sector 4 with boot stage 2 linked at
       `0x08020200`, and the signed application image in sectors 5 to 7 with
       the application linked at `0x08040200`. Each image is a 512-byte
       header, the program, and a 64-byte signature; see [Internal
@@ -740,17 +740,17 @@ need QSPI. See [system_boot.md](documentation/system_boot.md).
       `boot/src/boot_image.c`, with 25 tests in `test_boot_image.c`. The
       stages call it once the signing script exists; see [Boot
       tests](documentation/build_system.md#boot-tests).
-- [x] Write stage 1: check the stage 2 image and jump to it, or stop and show
-      the error LEDs. Keep it small, with no MPU setup beyond what the jump
-      needs. Done Dec 13: on the board it starts a signed stage 2, and a
-      refused image leaves the LEDs alternating with the reason in
+- [x] Write boot stage 1: check the boot stage 2 image and jump to it, or stop
+      and show the error LEDs. Keep it small, with no MPU setup beyond what the
+      jump needs. Done Dec 13: on the board it starts a signed boot stage 2, and
+      a refused image leaves the LEDs alternating with the reason in
       `stage1_report`.
-- [ ] Write stage 2: check the application image before jumping to it. Give it
-      its own MPU setup, and turn the MPU off before jumping. Stage 1 sets
-      `VTOR` to stage 2's vector table at `0x08020200`, and the application
-      sets it to its own at `0x08040200`. Dec 13: the check, the version
-      counter, the LEDs and the hold work on the board; the MPU setup is
-      left, to do with the stage 1 protection item.
+- [ ] Write boot stage 2: check the application image before jumping to it. Give
+      it its own MPU setup, and turn the MPU off before jumping. Boot stage 1
+      sets `VTOR` to boot stage 2's vector table at `0x08020200`, and the
+      application sets it to its own at `0x08040200`. Dec 13: the check, the
+      version counter, the LEDs and the hold work on the board; the MPU setup is
+      left, to do with the boot stage 1 protection item.
 - [x] Add a version counter so an old signed image cannot be reinstalled. Store
       it in the F7's 1 KB OTP area (per RM0385), or state the limit in the
       threat model. Done Dec 13: in erasable flash sector 3, a weakness kept
@@ -759,10 +759,10 @@ need QSPI. See [system_boot.md](documentation/system_boot.md).
       counter](documentation/system_threat_model.md#10-version-counter). On
       the board, version 2 then a signed version 1 gave "too old"; `make
       counter-reset` undoes it.
-- [x] Write the signing script in Python, for both stage 2 and the application.
-      Done Dec 12: `tools/boot/sign_image.py`, run by `make` with the test
-      boot key from `make keys`, and checked against the C image check with
-      shared vectors; see [Signing](documentation/build_system.md#signing).
+- [x] Write the signing script in Python, for both boot stage 2 and the
+      application. Done Dec 12: `tools/boot/sign_image.py`, run by `make` with
+      the test boot key from `make keys`, and checked against the C image check
+      with shared vectors; see [Signing](documentation/build_system.md#signing).
 - [x] Add the boot-state LEDs: both flashing together in the bootloader, both
       alternating on a bootloader error, and green solid while the application
       runs. Add the demo hold: the bootloader stays for `BOOT_HOLD_MS` (a build
@@ -771,9 +771,9 @@ need QSPI. See [system_boot.md](documentation/system_boot.md).
       with the LEDs wired: both flash, then green stays on; B1 held at reset
       keeps them flashing until it's let go; `BOOT_HOLD_MS=3000` adds 3 s.
 - [ ] Build the boot attack demos as tests (0.5 day): flipped byte, wrong
-      signing key and old signed image, plus a flipped byte in stage 2. See
+      signing key and old signed image, plus a flipped byte in boot stage 2. See
       [Security demos](#security-demos).
-- [ ] Protect stage 1 with flash write-protection, the MPU and readout
+- [ ] Protect boot stage 1 with flash write-protection, the MPU and readout
       protection level 1, and test what each one stops, as a separate manual
       step. **Never use readout protection level 2: it is irreversible.**
 - [ ] Move `fault_record` to RAM that survives reset, and log the reset reason.
@@ -820,7 +820,7 @@ good one. Record a clip.
       region 2; see [MPU](documentation/core_cortexM7.md#mpu). Done Dec 13
       with our own register-level driver instead of the BSP: READ ID gave
       the N25Q128A, and a 3,000-byte pattern read back without a mismatch.
-      Tested in stage 2, without the MPU; the application's region 2 is
+      Tested in boot stage 2, without the MPU; the application's region 2 is
       tested when the application reads QSPI. See
       [Driver](documentation/peripheral_QSPI.md#driver).
 - [x] Lay out slot A, slot B and the update metadata in the 16 MB QSPI flash.
@@ -830,16 +830,22 @@ good one. Record a clip.
       wrote both copies, and read the older one back after damaging the
       newer. See [The update
       metadata](documentation/system_memory.md#the-update-metadata).
-- [ ] Extend stage 2: pick the slot to boot, verify the image there, copy it
-      into internal flash, and verify the copy. Stage 2's MPU setup makes
-      internal flash writable for the copy.
+- [x] Extend boot stage 2: pick the slot to boot, verify the image there, copy
+      it into internal flash, and verify the copy. Boot stage 2's MPU setup
+      makes internal flash writable for the copy. Done Dec 14 for the pending
+      slot, without the MPU, which comes with boot stage 2's MPU setup in Slice
+      4: version 2 from slot B was installed and put on trial, and a slot image
+      with one byte changed was refused, leaving the running copy. See
+      [Installing an update](documentation/system_boot.md#installing-an-update).
 - [ ] Add the confirm step: a new application must confirm itself as good, or
       the bootloader restores the last good image from the other slot at the
       next reset.
 - [ ] Pass the booted slot from the bootloader to the application, which then
       shows green solid for A and red solid for B. See [Boot state
       LEDs](documentation/system_boot.md#boot-state-leds).
-- [ ] Load test images into the slots with the J-Link until Slice 7.
+- [x] Load test images into the slots with the J-Link until Slice 7. Done
+      Dec 14 with `tools/debug/slots.sh`, which also writes and shows the
+      metadata. See [`slots.sh`](tools/debug/README.md#slotssh).
 - [ ] Add the A/B recovery demo as a test: a signed image that never confirms
       itself. See [Security demos](#security-demos).
 
@@ -907,9 +913,9 @@ Fri Jan 22, 2027.**
       threat model up to date (see [TODO.md](TODO.md#threat-model)). It must
       state this board's limits: any running code can ask the ATECC608 to sign,
       session keys sit in RAM without isolation, RDP level 1 can be defeated in
-      a lab, the I2C wires can be sniffed or spoofed unless protected, stage 1
-      can be changed only with the J-Link, and stage 2 only with the J-Link
-      for now.
+      a lab, the I2C wires can be sniffed or spoofed unless protected, boot
+      stage 1 can be changed only with the J-Link, and boot stage 2 only with
+      the J-Link for now.
 - [ ] Assemble a 3 minute demo video from the slice clips: an input change at
       the ground station, an output set by command, a firmware update sent from
       the ground station over TFTP, a failed update falling back to the last
@@ -931,8 +937,8 @@ Fri Jan 22, 2027.**
 These are cut from the current schedule. Add them back only if every slice is
 done early:
 
-- Installing a new stage 2 without the J-Link, for example over TFTP. Stage 1
-  already checks it, so only the install path is missing.
+- Installing a new boot stage 2 without the J-Link, for example over TFTP. Boot
+  stage 1 already checks it, so only the install path is missing.
 - The kernel driver and device tree overlay for the IMU on the Pi.
 - SystemView tracing, except when needed for debugging.
 - Static analysis in CI (cppcheck or clang-tidy).
@@ -1031,9 +1037,9 @@ When applying, use the posting's title: "Embedded Software Designer".
 
 - **Dec 13, 2026:** Started Slice 6 ahead of Slice 4's boot attack demos and
   flash protection, which stay open for the Dec 18 milestone. The QSPI flash
-  uses our own register-level driver in `boot/`, shared by stage 2 and the
-  application, instead of ST's BSP, which needs the HAL that stage 2 doesn't
-  have. See [Driver](documentation/peripheral_QSPI.md#driver).
+  uses our own register-level driver in `boot/`, shared by boot stage 2 and the
+  application, instead of ST's BSP, which needs the HAL that boot stage 2
+  doesn't have. See [Driver](documentation/peripheral_QSPI.md#driver).
 
 - **Dec 13, 2026:** The version counter is in internal flash sector 3, not
   OTP or the ATECC608, so testing and the rollback demo burn nothing. It's a
@@ -1041,10 +1047,11 @@ When applying, use the posting's title: "Embedded Software Designer".
   describes what a production build should do with OTP. See [Version
   counter](documentation/system_threat_model.md#10-version-counter).
 
-- **Dec 11, 2026:** Brought the two bootloader stages into Slice 4, which
-  grows to 4 working days. Stage 1 is changed only with the J-Link and checks
-  stage 2, a signed image in sector 4 in the same format as the application.
-  Installing a new stage 2 without the J-Link stays unscheduled. See [Internal
+- **Dec 11, 2026:** Brought the two bootloader stages into Slice 4, which grows
+  to 4 working days. Boot stage 1 is changed only with the J-Link and checks
+  boot stage 2, a signed image in sector 4 in the same format as the
+  application. Installing a new boot stage 2 without the J-Link stays
+  unscheduled. See [Internal
   flash](documentation/system_memory.md#internal-flash).
 - **Dec 11, 2026:** New order: signed boot (Slice 4), QSPI A/B slots (6),
   TFTP updates (7), ATECC608 device identity (8), then the demo video (9),

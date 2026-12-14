@@ -34,8 +34,8 @@ include $(ROOT)/mk/layout.mk
 OUT    := $(ROOT)/build/app
 TARGET := kepler_demo_app
 
-# Linked after its image header, so it starts only through stage 1 and stage
-# 2. SystemInit sets VTOR to the vector table there, before main.
+# Linked after its image header, so it starts only through boot stages 1
+# and 2. SystemInit sets VTOR to the vector table there, before main.
 FLASH_ORIGIN := $(APP_ORIGIN)
 FLASH_LENGTH := $(APP_LENGTH)
 
@@ -162,7 +162,7 @@ firmware: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).hex $(OUT)/$(TARGET).bin
 
 # --- Signed image ---------------------------------------------------------------
 
-# Stage 2 runs only a signed image: header at APP_IMAGE, program at
+# Boot stage 2 runs only a signed image: header at APP_IMAGE, program at
 # APP_ORIGIN. make flash loads kepler_demo_app_signed.hex.
 APP_VERSION   ?= 1
 IMAGE_START   := $(APP_IMAGE)

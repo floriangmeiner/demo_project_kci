@@ -1,4 +1,4 @@
-# stage2/Makefile: stage 2, the main bootloader, started by stage 1.
+# stage2/Makefile: boot stage 2, the main bootloader, started by boot stage 1.
 #
 # Linked after its image header in sector 4. Normally run from the repo root
 # with `make`; running `make` in this folder works too. Output goes to
@@ -16,10 +16,10 @@ include $(ROOT)/mk/layout.mk
 FLASH_ORIGIN := $(STAGE2_ORIGIN)
 FLASH_LENGTH := $(STAGE2_LENGTH)
 
-# SystemInit sets VTOR to stage 2's own vector table, as in the application
+# SystemInit sets VTOR to boot stage 2's own vector table, as in the application
 FW_DEFS := -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=$(STAGE2_VTOR_OFFSET)u
 
-# The demo hold: after a good check, stage 2 stays this many milliseconds,
+# The demo hold: after a good check, boot stage 2 stays this many milliseconds,
 # LEDs flashing, before starting the application. make BOOT_HOLD_MS=3000
 # flash-boot for a demo; keep 0 otherwise. Holding B1 at reset works with
 # any value.
@@ -33,8 +33,8 @@ FW_DEFS += -DQSPI_TEST=$(QSPI_TEST)
 
 include $(ROOT)/mk/stage.mk
 
-# Stage 1 runs only a signed stage 2. STAGE2_VERSION=n on the command line
-# sets the version in its header; 1 by default.
+# Boot stage 1 runs only a signed boot stage 2. STAGE2_VERSION=n on the
+# command line sets the version in its header; 1 by default.
 STAGE2_VERSION ?= 1
 IMAGE_START    := $(STAGE2_IMAGE)
 IMAGE_REGION   := $(STAGE2_REGION)

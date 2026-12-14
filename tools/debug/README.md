@@ -8,9 +8,10 @@ build.
 | File | Tool | What it's for |
 | ---- | ---- | ------------- |
 | [`flash_app.jlink`](flash_app.jlink) | J-Link Commander (`JLinkExe`) | Programs the application into the chip's flash and starts it |
-| [`flash_boot.jlink`](flash_boot.jlink) | J-Link Commander (`JLinkExe`) | Programs bootloader stages 1 and 2, then starts from reset |
+| [`flash_boot.jlink`](flash_boot.jlink) | J-Link Commander (`JLinkExe`) | Programs boot stages 1 and 2, then starts from reset |
 | [`counter_reset.jlink`](counter_reset.jlink) | J-Link Commander, through `make counter-reset` | Erases the version counter in sector 3, then starts from reset |
-| [`boot_time.sh`](boot_time.sh) | J-Link Commander, through a script it writes | Measures the time from reset until stage 2 starts the application |
+| [`boot_time.sh`](boot_time.sh) | J-Link Commander, through a script it writes | Measures the time from reset until boot stage 2 starts the application |
+| [`slots.sh`](slots.sh) | J-Link Commander, through scripts it writes | Loads images into the QSPI slots, and writes or shows the update metadata |
 | [`kepler_demo_ozone_setup.jdebug`](kepler_demo_ozone_setup.jdebug) | Ozone | The debugger project: chip, connection, program file and FreeRTOS awareness |
 
 SEGGER SystemView, for tracing and logging, needs no project file: its
@@ -54,19 +55,56 @@ A good run ends `loadfile` with `O.K.`, and LD1 then blinks once a second.
 ## `flash_boot.jlink`
 
 The same as `flash_app.jlink`, but with two `loadfile` lines, for
-`build/stage1/kepler_demo_stage1.hex` and the signed stage 2 image,
+`build/stage1/kepler_demo_stage1.hex` and the signed boot stage 2 image,
 `build/stage2/kepler_demo_stage2_signed.hex`. Run it with `make
 flash-boot` from the repo root, which builds first.
 
-Since Dec 11 the application starts only through stage 1 and stage 2, so a
+Since Dec 11 the application starts only through boot stages 1 and 2, so a
 board needs this once before `make flash` gives a running application, and
 again whenever a stage changes. `loadfile` erases only the sectors a file
 covers, so the two scripts never erase each other's programs. See
 [Bootloader stages](../../documentation/build_system.md#bootloader-stages).
 
+## `counter_reset.jlink`
+
+Erases the version counter, then starts the board from reset. Run it from
+the repo root with:
+
+```bash
+make counter-reset
+```
+
+It connects like the flashing scripts, then runs `erase 0x08018000
+0x0801FFFF`, which is internal flash sector 3, 32 KB. Nothing else is
+touched: the stages, the application and the QSPI slots stay as they are.
+It needs no build first.
+
+The counter is the highest version among the records in sector 3, so
+erased flash reads as 0 and any application version passes. After a good
+boot, boot stage 2 raises the counter to the running application's version
+again, unless a slot is on trial.
+
+A board needs it:
+
+- **Once, before boot stage 2 first uses the counter.** On a board that ran the
+  application before it moved to `0x08040200`, sector 3 still holds old
+  application code, which reads as very high versions. Boot stage 2 then refuses
+  every application as too old. See [Boot stage 2 refuses every application as
+  too
+  old](../../documentation/known_issues.md#boot-stage-2-refuses-every-application-as-too-old).
+- **After a rollback test,** to run a lower version again.
+
+`make flash` and `make flash-boot` never erase sector 3, so the counter
+survives reflashing, as it should. That anyone with the J-Link can erase it
+is a weakness kept on purpose for the demo. See [Version
+counter](../../documentation/system_threat_model.md#10-version-counter).
+
+To read the counter, use `mem32 08018000 4` in J-Link Commander. See
+[Reading a failed boot](#reading-a-failed-boot).
+
 ## `boot_time.sh`
 
-Measures how long the bootloader stages take: from reset until stage 2
+Measures how long the bootloader stages take: from reset until boot stage 2
 calls `boot_jump()` to start the application, which is mostly the two
 signature checks. Run it from the repo root, with the stages and the
 application flashed:
@@ -75,17 +113,17 @@ application flashed:
 tools/debug/boot_time.sh
 ```
 
-It looks up `boot_jump` and `stage2_report` in stage 2's `.elf`, writes
-`build/boot_time.jlink`, and runs it: reset, zero the DWT cycle counter,
-set a breakpoint on `boot_jump`, run, and read the counter and
-`stage2_report` when it stops. It prints the cycles and milliseconds up to
-stage 2's check (mostly stage 1's check), for stage 2's check, and in
-total. The milliseconds assume 16 MHz, the internal oscillator the stages
-run on. The board then runs on into the application.
+It looks up `boot_jump` and `stage2_report` in boot stage 2's `.elf`, writes
+`build/boot_time.jlink`, and runs it: reset, zero the DWT cycle counter, set a
+breakpoint on `boot_jump`, run, and read the counter and `stage2_report` when it
+stops. It prints the cycles and milliseconds up to boot stage 2's check (mostly
+boot stage 1's check), for boot stage 2's check, and in total. The milliseconds
+assume 16 MHz, the internal oscillator the stages run on. The board then runs on
+into the application.
 
-On Dec 13, 2026, the total was 6.3 s with the stages built at `-Og`, and
-2.8 s at `-O2`: 0.5 s up to stage 2's check and 2.3 s for stage 2's check
-of the 131 KB application.
+On Dec 13, 2026, the total was 6.3 s with the stages built at `-Og`, and 2.8 s
+at `-O2`: 0.5 s up to boot stage 2's check and 2.3 s for boot stage 2's check of
+the 131 KB application.
 
 ## Reading a failed boot
 
@@ -93,31 +131,75 @@ A stage that refuses an image stops in a loop, with the reason in
 `stage1_report` or `stage2_report`. Find the address with
 `arm-none-eabi-nm build/stage2/kepler_demo_stage2.elf | grep report`, then
 in J-Link Commander, after `connect` and `h`, read it with `mem32 <address>
-5`. The five words are:
+8`. The eight words are:
 
 | Word | Holds |
 | ---- | ----- |
 | 1 | The result: `boot_image_result_t` in `boot/inc/boot_image.h`. 0 is OK, 6 a bad signature, 8 too old |
 | 2 | The image's version, when the result is OK or too old |
 | 3 | The check's cycle count, at 16 MHz |
-| 4 | The version counter (stage 2; 0 in stage 1) |
-| 5 | Stage 2 only: 1 if it raised the counter, 2 if the write failed |
+| 4 | The version counter (boot stage 2; 0 in boot stage 1) |
+| 5 | Boot stage 2 only: 1 if it raised the counter, 2 if the write failed |
+| 6 | The program's size from the header, when the result is OK |
+| 7 | Boot stage 2 only: the install, a `boot_install_result_t` in `boot/inc/boot_install.h`. 0 is OK, 1 a refused slot image, `FF` no install |
+| 8 | Boot stage 2 only: the last metadata load or store, a `boot_meta_result_t` in `boot/inc/boot_meta.h`. 0 is OK |
+
+After an install, words 1 to 6 describe the check of the installed copy,
+or of the slot's image if that was refused.
 
 The version counter itself is in sector 3: `mem32 08018000 4` shows the
 first records, each a version inverted, so `FFFFFFFE` is version 1 and
 `FFFFFFFF` is unused. `make counter-reset` erases them.
 
 For example, on Dec 13, 2026, after `make APP_VERSION=2 flash` and then
-`make APP_VERSION=1 flash`, stage 2 refused version 1:
+`make APP_VERSION=1 flash`, boot stage 2 refused version 1:
 
 ```
 08018000 = FFFFFFFE FFFFFFFD FFFFFFFF FFFFFFFF
 2000001C = 00000008 00000001 021F3649 00000002
 ```
 
+## `slots.sh`
+
+Loads the QSPI slots and the update metadata, until TFTP updates arrive in
+Slice 7. Run it from the repo root:
+
+```bash
+tools/debug/slots.sh load B                    # the built application
+tools/debug/slots.sh load A path/to/image.bin  # any signed image
+tools/debug/slots.sh meta --pending B          # --good, --pending, --trial
+tools/debug/slots.sh show                      # decode both copies
+```
+
+`load` takes `build/app/kepler_demo_app_signed.bin` by default. The
+metadata options each take A, B or none, the default. The J-Link programs
+QSPI directly, through its flash bank at `0x90000000`.
+`meta` runs `tools/boot/meta.py` to make the record, writes it as copy 1
+and erases copy 2, so boot stage 2 reads the new record whatever was there
+before. Each command resets the board and lets it run afterwards, so a
+pending slot is installed straight away.
+
+`show` can't read QSPI right after a reset: the QSPI peripheral is off, and
+the J-Link reads the window as zeros. So it runs to boot stage 2's
+`boot_meta_load()`, puts the peripheral in memory-mapped mode, reads both
+copies before boot stage 2 changes them, and decodes them with `meta.py`.
+
+To install a new version, as tested on Dec 14, 2026:
+
+```bash
+make APP_VERSION=2 app
+tools/debug/slots.sh load B
+tools/debug/slots.sh meta --pending B
+tools/debug/slots.sh show
+```
+
+`show` then gave copy 2 with nothing pending and slot B on trial, and
+`mem32 08040000 4` showed version 2 in internal flash. A slot image with
+one byte changed was refused with `install` 1, and the running copy kept.
+
 ## The QSPI flash self-test
 
-`make QSPI_TEST=1 flash-boot` builds stage 2 with `stage2/src/qspi_test.c`,
+`make QSPI_TEST=1 flash-boot` builds boot stage 2 with `stage2/src/qspi_test.c`,
 which runs at every boot, before the signature check. It erases and
 rewrites the last 64 KB sector of the QSPI flash, which nothing else uses.
 Then it writes the update metadata twice, damages the newest copy, checks

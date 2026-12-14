@@ -178,7 +178,7 @@ before reusing this driver.
 | Erase sizes           | 4 KB, 64 KB or the whole chip | The smallest area that can be erased is 4 KB |
 | Endurance             | 100,000 erase cycles minimum | Plenty for this demo                     |
 | DQ3 function          | `HOLD#`                     | The QSPI holds IO3 high in single-line phases |
-| Power-up              | 150 µs before reading       | Check if stage 1 reads QSPI early         |
+| Power-up              | 150 µs before reading       | Check if boot stage 1 reads QSPI early         |
 
 These are the command details the QSPI driver needs:
 
@@ -210,9 +210,9 @@ means for slots.
 ## Driver
 
 `boot/src/boot_qspi.c` drives the flash straight through the QUADSPI
-registers, with no HAL, so stage 2 and later the application share it.
+registers, with no HAL, so boot stage 2 and later the application share it.
 Decided Dec 13, 2026, instead of ST's BSP: the BSP is built on the HAL,
-which stage 2 doesn't have, and it writes the flash's configuration
+which boot stage 2 doesn't have, and it writes the flash's configuration
 registers, which this project leaves alone.
 
 The command codes are from the N25Q128A datasheet's Command Set,
@@ -245,12 +245,12 @@ page numbers match their PDF page numbers.
 - **Timeouts** count on the DWT cycle counter from `SystemCoreClock`, so the
   driver works with or without FreeRTOS. They come from the maximums in
   [Erase and program times](#erase-and-program-times), with some margin.
-- **Stage 2 runs the QSPI at 8 MHz:** 16 MHz with a prescaler of 1. It calls
-  `qspi_deinit` before starting the application, whose `MX_QUADSPI_Init`
+- **Boot stage 2 runs the QSPI at 8 MHz:** 16 MHz with a prescaler of 1. It
+  calls `qspi_deinit` before starting the application, whose `MX_QUADSPI_Init`
   then sets the peripheral up again at 27 MHz.
 
 **Tested on the board on Dec 13, 2026,** with `make QSPI_TEST=1 flash-boot`,
-which builds the self-test in `stage2/src/qspi_test.c` into stage 2. It
+which builds the self-test in `stage2/src/qspi_test.c` into boot stage 2. It
 uses the last 64 KB sector, at offset `0xFF0000`, which nothing else uses:
 
 | Step | Result |
@@ -350,9 +350,9 @@ region read-only, the MPU turns a stray write into a fault that can be caught.
 
 **Execute on region 2:** a general setup allows execution from the window so
 code can run straight from QSPI, known as execute in place. This project never
-runs code from QSPI: stage 2 copies the chosen image into internal flash and
-checks it there. So execution stays off, which also stops an unverified image in
-QSPI from being run by mistake.
+runs code from QSPI: boot stage 2 copies the chosen image into internal flash
+and checks it there. So execution stays off, which also stops an unverified
+image in QSPI from being run by mistake.
 
 The exact CubeMX values for both regions, and the rest of the MPU plan, are in
 [core_cortexM7.md](core_cortexM7.md#regions).

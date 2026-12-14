@@ -2,9 +2,10 @@
  * boot_qspi.h: a small driver for the board's QSPI flash, the Micron
  * N25Q128A (16 MB), written straight to the QUADSPI registers.
  *
- * For stage 2, which has no HAL, and later the application, so both use the
- * same code. It does only what the A/B slots need: read the ID, erase 64 KB
- * sectors, program, read, and switch to memory-mapped reads at 0x90000000.
+ * For boot stage 2, which has no HAL, and later the application, so both
+ * use the same code. It does only what the A/B slots need: read the ID,
+ * erase 64 KB sectors, program, read, and switch to memory-mapped reads at
+ * 0x90000000.
  * Commands are on one data line, except memory-mapped reads, which use
  * quad output fast read (6Bh). The flash's configuration registers are
  * never written, because some of them survive a reset.
@@ -43,7 +44,7 @@ typedef enum {
 /*
  * Turns on the clocks, sets up the six pins as in CubeMX's
  * HAL_QSPI_MspInit, and sets up the peripheral as in MX_QUADSPI_Init,
- * except for the prescaler: QSPI clock = HCLK / (prescaler + 1). Stage 2
+ * except for the prescaler: QSPI clock = HCLK / (prescaler + 1). Boot stage 2
  * runs at 16 MHz and uses 1, for 8 MHz. The application doesn't need it,
  * because CubeMX's code already did the same.
  */

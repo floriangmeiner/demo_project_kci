@@ -54,16 +54,16 @@ Coverage describes the plan, not finished work:
 
 ## Bonus skills
 
-| From the posting                                   | Project part                                                            | Coverage |
-| -------------------------------------------------- | ----------------------------------------------------------------------- | -------- |
-| Secure boot                                        | Ed25519-signed images, rollback counter, tamper tests                   | Direct   |
-| Multi-stage bootloaders                            | Immutable stage 1 verifying stage 2, with A/B update and recovery       | Direct   |
-| Key management and HSMs                            | Device identity key generated and locked on an ATECC608 secure element  | Direct   |
-| Encrypted communications                           | The secure link above, with attack demos                                | Direct   |
-| Networking and modern protocols                    | UDP over lwIP, and a handshake following a published signed-ephemeral pattern | Partial  |
-| Linux networking: routing, netlink, packet processing | UDP daemon and a packet-rewriting proxy; no routing or netlink       | Partial  |
-| Aerospace software                                 | Spacecraft and ground station framing only                              | Not covered |
-| RTL (Verilog/VHDL) and embedded SoCs               | No Verilog, VHDL or FPGA work; excluded by choice                       | Not covered |
+| From the posting                                      | Project part                                                                  | Coverage    |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------- | ----------- |
+| Secure boot                                           | Ed25519-signed images, rollback counter, tamper tests                         | Direct      |
+| Multi-stage bootloaders                               | Immutable boot stage 1 verifying boot stage 2, with A/B update and recovery   | Direct      |
+| Key management and HSMs                               | Device identity key generated and locked on an ATECC608 secure element        | Direct      |
+| Encrypted communications                              | The secure link above, with attack demos                                      | Direct      |
+| Networking and modern protocols                       | UDP over lwIP, and a handshake following a published signed-ephemeral pattern | Partial     |
+| Linux networking: routing, netlink, packet processing | UDP daemon and a packet-rewriting proxy; no routing or netlink                | Partial     |
+| Aerospace software                                    | Spacecraft and ground station framing only                                    | Not covered |
+| RTL (Verilog/VHDL) and embedded SoCs                  | No Verilog, VHDL or FPGA work; excluded by choice                             | Not covered |
 
 A project can't show the posting's experience requirements (4+ years, a degree)
 or cross-functional collaboration and mentoring, so those aren't mapped here.

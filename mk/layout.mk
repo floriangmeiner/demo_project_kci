@@ -4,10 +4,10 @@
 # program's linker script (see mk/common.mk) and into -D flags for the C
 # code. See documentation/system_memory.md#internal-flash.
 #
-# Stage 2 and the application are signed images: a 512-byte header, the
+# Boot stage 2 and the application are signed images: a 512-byte header, the
 # program as linked, then a 64-byte signature. So each program starts 512
 # bytes into its sectors, and its length leaves room for the header and the
-# signature. Stage 1 is plain code at the reset address.
+# signature. Boot stage 1 is plain code at the reset address.
 
 IMAGE_HEADER_SIZE := 512
 IMAGE_SIG_SIZE    := 64

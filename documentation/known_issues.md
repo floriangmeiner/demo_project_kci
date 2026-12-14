@@ -112,7 +112,7 @@ Work still to be done goes in [TODO.md](../TODO.md), not here.
   RNG on.
 - **Status:** Worked around in our code. The behaviour is in ST's HAL.
 
-## Stage 2 refuses every application as too old
+## Boot stage 2 refuses every application as too old
 
 - **Seen:** Dec 13, 2026, before the first boot with the version counter
 - **Symptom:** LD1 never blinks after `make flash-boot` and `make flash`.
@@ -129,3 +129,93 @@ Work still to be done goes in [TODO.md](../TODO.md), not here.
   once per board, and after each rollback test.
 - **Status:** Won't fix: it's how the counter works. See [Version
   counter](system_threat_model.md#10-version-counter).
+
+## J-Link reads the QSPI flash as zeros
+
+- **Seen:** Dec 14, 2026
+- **Symptom:** `savebin` or `mem32` at `0x90000000` and above returns only
+  zeros right after a reset, though `loadbin` and `verifybin` at the same
+  addresses work. Erased flash, which should read `FF`, reads `00` too.
+- **Cause:** The window at `0x90000000` shows the QSPI flash only while the
+  QUADSPI peripheral is in memory-mapped mode, where each read of the
+  window becomes a read command on the QSPI pins. That needs three things,
+  and a reset clears all of them:
+  1. The clocks: `QSPIEN` in `RCC_AHB3ENR` for the peripheral, and the
+     clocks of GPIO ports B, D and E.
+  2. The six pins in their QSPI alternate function: CLK on `PB2`, NCS on
+     `PB6`, and IO0 to IO3 on `PD11`, `PD12`, `PE2` and `PD13`.
+  3. `FMODE` = `11` (memory-mapped) in `QUADSPI_CCR`, with the read command
+     the chip should get.
+
+  So after a reset nothing drives the flash, and reads of the window
+  return zeros. (Zeros are what the J-Link got; what the bus does with the
+  peripheral off isn't documented here.) `loadbin` and `verifybin` don't
+  read the window: for QSPI the J-Link downloads a flash loader into SRAM
+  and runs it on the CPU, and the loader sets up the clocks, pins and
+  peripheral itself before it erases, programs or verifies. `savebin` and
+  `mem32` are plain memory reads, so they skip the loader.
+- **Workaround:** `tools/debug/slots.sh show` lets boot stage 2 set up the
+  peripheral, then switches it to memory-mapped mode. See [How `slots.sh
+  show` reads the metadata](#how-slotssh-show-reads-the-metadata) below.
+- **Status:** Won't fix. It's how the J-Link and the chip work.
+
+### How `slots.sh show` reads the metadata
+
+1. **Stop in boot stage 2 at `boot_meta_load()`.** The script finds its address
+   in `build/stage2/kepler_demo_stage2.elf`, sets a breakpoint there, and
+   lets the board run. By then boot stage 1 has checked boot stage 2 and
+   `qspi_init()` has done steps 1 and 2 above, but boot stage 2 hasn't read or
+   written the metadata yet. So the dump shows the metadata as it was at
+   reset.
+2. **Write `QUADSPI_CCR` (`0xA0001014`) = `0F20256B`,** the value
+   `qspi_memory_mapped()` in `boot/src/boot_qspi.c` uses. The driver
+   normally leaves the peripheral in indirect mode, where every read is a
+   separate command, so the window still reads as zeros until this write.
+
+   | Bits | Field | Value | Meaning |
+   | ---- | ----- | ----- | ------- |
+   | 27:26 | `FMODE` | `11` | Memory-mapped |
+   | 25:24 | `DMODE` | `11` | Data on four lines |
+   | 22:18 | `DCYC` | 8 | The dummy cycles the chip needs for this command |
+   | 13:12 | `ADSIZE` | `10` | 24-bit address |
+   | 11:10 | `ADMODE` | `01` | Address on one line |
+   | 9:8 | `IMODE` | `01` | Instruction on one line |
+   | 7:0 | `INSTRUCTION` | `6B` | Quad output fast read |
+
+3. **`savebin` both copies.** Each read now reaches the chip as a `6B`
+   command.
+4. **Let the board run on.** Boot stage 2's next call is an indirect
+   `qspi_read()`. Its `idle()` sees `BUSY` set in `QUADSPI_SR`, which
+   memory-mapped mode keeps set, so it sets `ABORT` in `QUADSPI_CR` and the
+   peripheral goes back to indirect mode. Boot stage 2 works as if the J-Link
+   hadn't been there.
+
+Limits of this workaround:
+
+- It needs a boot stage 2 that boot stage 1 accepts. Otherwise the breakpoint is
+  never reached, and `WaitHalt` gives up after 10 seconds.
+- The `.elf` in `build/stage2/` must match the boot stage 2 on the board, as
+  for `tools/debug/boot_time.sh`.
+- The board then boots on as normal, so a pending slot is installed right
+  after `show`. What `show` prints is the metadata from before the
+  install.
+
+Setting up the clocks, pins and peripheral with J-Link `w4` commands would
+avoid boot stage 2, but it would copy the driver's setup into a script that
+could drift from it.
+
+## J-Link `savebin` reads the wrong number of bytes
+
+- **Seen:** Dec 14, 2026
+- **Symptom:** `savebin copy1.bin 0x90200000 20` writes a 32-byte file,
+  and `tools/boot/meta.py show` calls the copy "not valid" even when the
+  record is good.
+- **Cause:** J-Link Commander reads `savebin`'s byte count in hex, so `20`
+  means 32 bytes. `meta.py` only accepts a record of exactly 20 bytes.
+- **Workaround:** Give the count in hex: `14` for one 20-byte record, as
+  `tools/debug/slots.sh` does.
+- **Status:** Won't fix. It's how J-Link Commander works.
+
+The first `slots.sh show` ran into this and the zeros above at the same
+time. It saved 32 bytes of zeros, and the wrong length hid the fact that
+the zeros were wrong too.

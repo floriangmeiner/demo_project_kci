@@ -30,5 +30,6 @@ boot_image_result_t boot_check(uint32_t image_start,
   report->check_cycles = DWT->CYCCNT - start;
   report->result = result;
   report->version = info.version;
+  report->program_size = info.program_size;
   return result;
 }

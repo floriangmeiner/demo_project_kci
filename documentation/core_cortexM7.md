@@ -60,10 +60,10 @@ on and off.
 
 ## Bootloader
 
-Stage 2 writes the new application into internal flash, and the cache could
-still hold old instructions from that address. If stage 2 turns the cache on, it
-should call `SCB_InvalidateICache()` after copying and before jumping to the
-application.
+Boot stage 2 writes the new application into internal flash, and the cache could
+still hold old instructions from that address. If boot stage 2 turns the cache
+on, it should call `SCB_InvalidateICache()` after copying and before jumping to
+the application.
 
 The simplest option is to leave the cache off in both bootloader stages. See
 [system_boot.md](system_boot.md).
@@ -326,8 +326,8 @@ out, turn off its Enable setting in CubeMX.
 
 | Item | When |
 | ---- | ---- |
-| MPU setup in stage 2. It needs internal flash writable to install images, and reads the QSPI slots from Slice 6 | Slice 4 |
-| Stage 2 turns the MPU off before jumping, and the application's `MPU_Config` sets it up again | Slice 4 |
-| Stage 2 sets `VTOR` to its own vector table at `0x08020200`, after its image header | Done Dec 11, through `SystemInit` |
+| MPU setup in boot stage 2. It needs internal flash writable to install images, and reads the QSPI slots from Slice 6 | Slice 4 |
+| Boot stage 2 turns the MPU off before jumping, and the application's `MPU_Config` sets it up again | Slice 4 |
+| Boot stage 2 sets `VTOR` to its own vector table at `0x08020200`, after its image header | Done Dec 11, through `SystemInit` |
 | Once the application moves to `0x08040200`, after its image header at `0x08040000`, it must set `VTOR` itself | Done Dec 11, through `SystemInit` |
 | Make the flash controller registers read-only after `SystemClock_Config`, so code can't change option bytes such as RDP or WRP. Can't be in CubeMX's `MPU_Config`, which runs before the clock setup writes the flash wait states | Optional |

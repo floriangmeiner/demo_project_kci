@@ -1,6 +1,6 @@
 /*
  * boot_counter.h: the version counter, the lowest application version
- * stage 2 accepts.
+ * boot stage 2 accepts.
  *
  * Kept in sector 3 of internal flash (COUNTER_START, COUNTER_SIZE and
  * COUNTER_SECTOR from mk/layout.mk) as a list of 32-bit records. Raising
@@ -22,7 +22,8 @@
 #define BOOT_COUNTER_ERASED 0xFFFFFFFFu
 
 typedef enum {
-  BOOT_COUNTER_NOT_RAISED = 0,  /* not higher than the counter, or stage 1 */
+  BOOT_COUNTER_NOT_RAISED = 0,  /* not higher than the counter, or boot
+                                   stage 1 */
   BOOT_COUNTER_RAISED,
   BOOT_COUNTER_FLASH_ERROR,     /* the write failed; the counter is lower */
 } boot_counter_result_t;

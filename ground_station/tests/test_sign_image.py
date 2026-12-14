@@ -90,7 +90,7 @@ def test_refuses_what_the_bootloader_would(program, why):
 
 
 def test_refuses_the_wrong_load_address():
-    """The stage 2 load address for an application: the vector table
+    """The boot stage 2 load address for an application: the vector table
     points elsewhere, so this is a build mistake"""
     with pytest.raises(sign_image.ImageError, match="load address"):
         build(load_address=0x08020200)

@@ -10,7 +10,7 @@ Writes three Ed25519 key pairs, each as raw 32-byte files:
     keys/device_test.pub      its public key, for the ground station
     keys/ground.seed          the ground station's identity, private
     keys/ground.pub           its public key, built into the firmware
-    keys/boot_test.seed       the test boot key, private: signs stage 2 and
+    keys/boot_test.seed       the test boot key, private: signs boot stage 2 and
                               the application in every build for now
     keys/boot_test.pub        its public key, built into both stages
 

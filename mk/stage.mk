@@ -1,4 +1,4 @@
-# mk/stage.mk: what stage 1 and stage 2 build alike.
+# mk/stage.mk: what boot stages 1 and 2 build alike.
 #
 # The including makefile sets ROOT and STAGE (stage1 or stage2), includes
 # mk/cube.mk and mk/layout.mk, and sets FLASH_ORIGIN and FLASH_LENGTH.

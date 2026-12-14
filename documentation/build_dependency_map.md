@@ -35,7 +35,7 @@ flowchart TD
   S2 --> ST
   ST --> M["mk/common.mk<br/>flags and rules"]
   A --> M
-  S2 --> SG["mk/sign.mk<br/>last, stage 2 and app"]
+  S2 --> SG["mk/sign.mk<br/>last, boot stage 2 and app"]
   A --> SG
   X["STM32CubeMX<br/>Generate Code"] -. "rewrites" .-> G
 ```
@@ -58,7 +58,7 @@ The root `Makefile` runs the J-Link itself:
 | Target | Runs | Loads |
 | ------ | ---- | ----- |
 | `make flash` | `tools/debug/flash_app.jlink` | `build/app/kepler_demo_app_signed.hex` |
-| `make flash-boot` | `tools/debug/flash_boot.jlink` | Stage 1's `.hex` and `build/stage2/kepler_demo_stage2_signed.hex` |
+| `make flash-boot` | `tools/debug/flash_boot.jlink` | Boot stage 1's `.hex` and `build/stage2/kepler_demo_stage2_signed.hex` |
 | `make counter-reset` | `tools/debug/counter_reset.jlink` | Nothing: erases sector 3, the version counter |
 
 ## 2. Targets
@@ -82,8 +82,8 @@ flowchart LR
     firmware --> elf[".elf"]
     firmware --> hex[".hex"]
     firmware --> bin[".bin"]
-    firmware -. "stage 2 and app" .-> sbin["_signed.bin"]
-    firmware -. "stage 2 and app" .-> shex["_signed.hex"]
+    firmware -. "boot stage 2 and app" .-> sbin["_signed.bin"]
+    firmware -. "boot stage 2 and app" .-> shex["_signed.hex"]
     hex --> elf
     bin --> elf
     sbin --> bin
@@ -99,9 +99,9 @@ flowchart LR
   second when nothing changed.
 - **`flash`, `flash-boot` and `size` build first,** so you never flash or
   measure a stale image. `counter-reset`, `keys` and `clean` build nothing.
-- **Stage 1 isn't signed.** It's the first code after reset, and nothing
-  checks it. Stage 2 and the application each get a `_signed.bin` and a
-  `_signed.hex`; the plain `.hex` is still built, but stage 2 refuses it.
+- **Boot stage 1 isn't signed.** It's the first code after reset, and nothing
+  checks it. Boot stage 2 and the application each get a `_signed.bin` and a
+  `_signed.hex`; the plain `.hex` is still built, but boot stage 2 refuses it.
 
 ## 3. Files: from sources to the board
 
@@ -162,13 +162,13 @@ flowchart LR
   AS --> CO
   BK --> CO
   MK --> CO
-  LDG["kepler_demo_stageN.ld<br/>stage 1: 0x08000000,<br/>stage 2: 0x08020200"]
+  LDG["kepler_demo_stageN.ld<br/>boot stage 1: 0x08000000,<br/>boot stage 2: 0x08020200"]
   LD --> LDG
   CO --> E["kepler_demo_stageN.elf"]
   LDG --> E
-  E --> HEX1["stage 1: .hex"]
-  E --> BIN2["stage 2: .bin"]
-  BIN2 --> SHEX2["stage 2: _signed.hex<br/>at 0x08020000"]
+  E --> HEX1["boot stage 1: .hex"]
+  E --> BIN2["boot stage 2: .bin"]
+  BIN2 --> SHEX2["boot stage 2: _signed.hex<br/>at 0x08020000"]
   HEX1 --> BOARD["Board, through make flash-boot"]
   SHEX2 --> BOARD
 ```
@@ -190,7 +190,7 @@ flowchart LR
   `FW_SYSVIEW=0` leaves the SEGGER sources out; `LINK_TEST_KEY=0` leaves the
   device's test seed out of `link_keys.h`. Each is 0, or 1 for the last two,
   by default.
-- **Stage 2's settings:** `BOOT_HOLD_MS=n`, the demo hold, and
+- **Boot stage 2's settings:** `BOOT_HOLD_MS=n`, the demo hold, and
   `QSPI_TEST=1`, the QSPI flash self-test; both 0 by default.
 - **`BOOT_KEY=path/to/key.seed`** changes the signing key and, through the
   `.pub` next to it, the key built into both stages.

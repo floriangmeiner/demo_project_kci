@@ -1,9 +1,10 @@
 /*
  * boot_check.h: check the next signed image, timed, into a report.
  *
- * What stage 1 does with stage 2, and stage 2 with the application, before
- * calling boot_jump(). The check is boot_image_check(). The report sits
- * where a debugger can read it, after a failed boot or at the jump.
+ * What boot stage 1 does with boot stage 2, and boot stage 2 with the
+ * application, before calling boot_jump(). The check is
+ * boot_image_check(). The report sits where a debugger can read it, after
+ * a failed boot or at the jump.
  */
 #ifndef BOOT_CHECK_H
 #define BOOT_CHECK_H
@@ -20,14 +21,19 @@ typedef struct {
   uint32_t version;       /* from the header; valid when result is OK or
                              TOO_OLD */
   uint32_t check_cycles;  /* CPU cycles the check took; 16 per µs at reset */
-  uint32_t min_version;   /* the version counter's value; stage 1 uses 0 */
-  boot_counter_result_t counter;  /* stage 2 only: what happened to the
+  uint32_t min_version;   /* the version counter's value; boot stage 1 uses 0 */
+  boot_counter_result_t counter;  /* boot stage 2 only: what happened to the
                                      counter after a good check */
+  uint32_t program_size;  /* from the header; valid when result is OK */
+  uint32_t install;       /* boot stage 2 only: boot_install_result_t, or
+                             BOOT_INSTALL_NONE */
+  uint32_t meta;          /* boot stage 2 only: boot_meta_result_t of the last
+                             metadata load or store */
 } boot_report_t;
 
 /*
  * Checks the image at image_start against rules, fills report's result,
- * version and check_cycles, and returns the result. Uses the DWT cycle
+ * version, program_size and check_cycles, and returns the result. Uses the DWT cycle
  * counter, which it turns on if it isn't already.
  */
 boot_image_result_t boot_check(uint32_t image_start,

@@ -1,5 +1,5 @@
 /*
- * qspi_test.c: stage 2's QSPI flash self-test. See qspi_test.h.
+ * qspi_test.c: boot stage 2's QSPI flash self-test. See qspi_test.h.
  */
 #include "qspi_test.h"
 
