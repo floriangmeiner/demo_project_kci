@@ -79,7 +79,8 @@ def test_the_load_file_leaves_copy_2_erased():
     assert set(image[meta.SIZE:]) == {0xFF}
 
 
-def test_write_then_show(tmp_path, capsys):
+def test_write_then_state(tmp_path, capsys):
+    """The record write makes, read back as slots.sh show reads it"""
     out = tmp_path / "meta.bin"
     assert meta.main(["write", "--pending", "b", "--good", "A",
                       str(out)]) == 0
@@ -88,16 +89,21 @@ def test_write_then_show(tmp_path, capsys):
     copy2 = tmp_path / "copy2.bin"
     copy1.write_bytes(image[:meta.SIZE])
     copy2.write_bytes(image[meta.COPY_DISTANCE:])
+    head = tmp_path / "head.bin"
+    head.write_bytes(b"\xff" * 20)
+    missing = tmp_path / "missing.bin"
     capsys.readouterr()
-    assert meta.main(["show", str(copy1), str(copy2)]) == 0
-    printed = capsys.readouterr().out
-    assert printed.splitlines() == [
-        "Update metadata in QSPI flash",
-        "Record at  Sequence  Good  Pending  Trial",
-        "---------  --------  ----  -------  -----",
-        "0x200000   1         A     B        none   <- current",
-        "0x210000   not valid",
-        "Boot stage 2 uses: the record at 0x200000",
+    assert meta.main(["state", "--meta", str(copy1), str(copy2),
+                      "--internal", str(head), str(missing),
+                      "--slot-a", str(head), str(missing),
+                      "--slot-b", str(head), str(missing)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-5:] == [
+        "Metadata records (raw)",
+        "  Record at   Sequence  Good  Pending  Trial",
+        "  ---------   --------  ----  -------  -----",
+        "  0x90200000  1         A     B        none   <- current",
+        "  0x90210000  not valid",
     ]
 
 
@@ -132,31 +138,18 @@ def test_anything_else_is_no_image(raw):
     assert meta.decode_header(raw) == "no image"
 
 
-def test_the_current_record_is_marked_and_the_other_is_previous(capsys):
+def test_the_current_record_is_marked_and_the_other_is_previous():
     older = meta.decode(meta.encode(2, A, NONE, B))
     newer = meta.decode(meta.encode(3, B, NONE, NONE))
-    assert meta.table([newer, older])[3:] == [
-        "0x200000   3         B     none     none   <- current",
-        "0x210000   2         A     none     B      (previous)",
+    assert meta.table([newer, older]) == [
+        "Record at   Sequence  Good  Pending  Trial",
+        "---------   --------  ----  -------  -----",
+        "0x90200000  3         B     none     none   <- current",
+        "0x90210000  2         A     none     B      (previous)",
     ]
-    assert meta.table([None, None])[3:] == [
-        "0x200000   not valid",
-        "0x210000   not valid",
-    ]
-
-
-def test_slots_prints_a_table(tmp_path, capsys):
-    a = tmp_path / "a.bin"
-    b = tmp_path / "b.bin"
-    a.write_bytes(header(version=3))
-    b.write_bytes(b"\xff" * 20)
-    assert meta.main(["slots", str(a), str(b)]) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "Slot images in QSPI flash (headers only, signatures not checked)",
-        "Slot  At        Version  Image size   Load address",
-        "----  --        -------  ----------   ------------",
-        "A     0x000000  3        133,904 B    0x08040200",
-        "B     0x100000  erased",
+    assert meta.table([None, None])[2:] == [
+        "0x90200000  not valid",
+        "0x90210000  not valid",
     ]
 
 
@@ -212,29 +205,36 @@ def test_only_32_byte_pub_files_are_keys(tmp_path, keys):
     assert list(meta.load_keys(tmp_path)) == ["boot.pub"]
 
 
-def test_slots_with_images_adds_the_signature_column(tmp_path, capsys,
-                                                     keys):
+def test_state_with_images_checks_every_signature(tmp_path, capsys, keys):
     key_dir = tmp_path / "keys"
     key_dir.mkdir()
     (key_dir / "boot.pub").write_bytes(raw_public(keys["boot.pub"]))
     good = signed_image(keys["boot.pub"], version=3)
     bad = bytearray(signed_image(keys["boot.pub"], version=4))
     bad[600] ^= 1
-    paths = {}
-    for name, data in [("a", good), ("b", bytes(bad))]:
-        paths[name] = tmp_path / f"{name}.bin"
-        paths[name].write_bytes(data + b"\xff" * 100)
-        paths[name + "_head"] = tmp_path / f"{name}_head.bin"
-        paths[name + "_head"].write_bytes(data[:20])
-    assert meta.main(["slots", "--keys", str(key_dir), "--images",
-                      str(paths["a"]), str(paths["b"]),
-                      str(paths["a_head"]), str(paths["b_head"])]) == 0
+    erased = tmp_path / "erased.bin"
+    erased.write_bytes(b"\xff" * meta.SIZE)
+    args = ["state", "--keys", str(key_dir),
+            "--meta", str(erased), str(erased)]
+    images = []
+    for name, data in [("internal", good), ("slot-a", good),
+                       ("slot-b", bytes(bad))]:
+        head, sig, image = (tmp_path / f"{name}_{part}.bin"
+                            for part in ("head", "sig", "image"))
+        head.write_bytes(data[:20])
+        sig.write_bytes(data[-meta.SIGNATURE_SIZE:])
+        image.write_bytes(data + b"\xff" * 100)  # a whole slot, trimmed
+        args += [f"--{name}", str(head), str(sig)]
+        images.append(str(image))
+    assert meta.main(args + ["--images", *images]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == ("Slot images in QSPI flash "
-                        "(signatures checked against keys/)")
-    assert lines[1].endswith("Load address  Signature")
-    assert lines[3].endswith("0x08040200    valid: boot.pub")
-    assert lines[4].endswith("0x08040200    not valid with any key in keys/")
+    start = lines.index("Images (signatures checked against keys/)")
+    rows = lines[start + 3:start + 6]
+    assert "valid: boot.pub" in rows[0]
+    assert rows[0].endswith("running, copy of QSPI Slot A")
+    assert "valid: boot.pub" in rows[1]
+    assert rows[1].endswith("in internal flash")
+    assert rows[2].endswith("not valid with any key in keys/")
 
 
 # --- The board state summary ----------------------------------------------
@@ -389,17 +389,6 @@ def test_the_board_state_gives_the_counter():
     lines = meta.board_state(record, b[0], B, [a[0], b[0]], counter=4)
     assert lines[2] == ("  Version counter:   4, the lowest version boot "
                         "stage 2 accepts")
-
-
-def test_the_raw_records_by_cpu_address():
-    newer = meta.decode(meta.encode(3, B, NONE, NONE))
-    assert meta.table([newer, None], meta.META_ADDRESSES,
-                      meta.address_name)[1:] == [
-        "Record at   Sequence  Good  Pending  Trial",
-        "---------   --------  ----  -------  -----",
-        "0x90200000  3         B     none     none   <- current",
-        "0x90210000  not valid",
-    ]
 
 
 def test_sig_offset_prints_where_the_signature_is(tmp_path, capsys):

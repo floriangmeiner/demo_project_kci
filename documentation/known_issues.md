@@ -208,7 +208,7 @@ could drift from it.
 
 - **Seen:** Dec 14, 2026
 - **Symptom:** `savebin copy1.bin 0x90200000 20` writes a 32-byte file,
-  and `tools/boot/meta.py show` calls the copy "not valid" even when the
+  and `tools/boot/meta.py` calls the copy "not valid" even when the
   record is good.
 - **Cause:** J-Link Commander reads `savebin`'s byte count in hex, so `20`
   means 32 bytes. `meta.py` only accepts a record of exactly 20 bytes.

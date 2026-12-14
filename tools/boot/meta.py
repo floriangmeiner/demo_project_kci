@@ -2,34 +2,26 @@
 and checking it through the J-Link. tools/debug/slots.sh runs it.
 
     python meta.py write --good A --pending B --trial none out.bin
-    python meta.py show copy1.bin copy2.bin
-    python meta.py show --at 0x200000 0x210000 copy1.bin copy2.bin
-    python meta.py slots slot_a.bin slot_b.bin
-    python meta.py slots --images a.bin b.bin slot_a.bin slot_b.bin
+    python meta.py sig-offset internal_head.bin
     python meta.py state --meta ... --internal ... --slot-a ... --slot-b ...
 
 write makes a file to load at QSPI_META_1: the record, then 0xFF up to and
 through the first record's worth of QSPI_META_2, so the J-Link leaves copy
 2 erased and boot stage 2 reads the new copy 1 whatever copy 2 held before.
 
-show decodes the two copies, each a BOOT_META_SIZE dump read from
-QSPI_META_1 and QSPI_META_2, and says which one boot stage 2 would use.
-Each copy is shown by its QSPI offset; --at gives the offsets, which
-default to mk/layout.mk's at the time of writing.
-
-slots decodes the start of each slot's signed image header, a
-HEADER_FIELDS_SIZE dump from QSPI_SLOT_A and QSPI_SLOT_B, and shows its
-version and image size. With --images, dumps of the whole slots, it also
-checks each signature against the public keys in keys/ and names the ones
-it's valid with. That needs the cryptography package, so run it through uv
-then; everything else needs only the standard library. Boot stage 2 still
-checks each image itself, version included, before it installs it. The
-header is the one tools/boot/sign_image.py writes; see
-documentation/system_memory.md#the-signed-images.
+sig-offset prints where an image's signature starts, from the
+HEADER_FIELDS_SIZE dump of its header, in hex for J-Link savebin.
 
 state is what tools/debug/slots.sh show prints: the board state in words,
 the images in internal flash and in the two slots, and the raw metadata
-records, all by CPU address. See tools/debug/slots_show.md.
+records, all by CPU address. See tools/debug/slots_show.md. With --images,
+dumps of the whole images, it also checks each signature against the public
+keys in keys/ and names the ones it's valid with. That needs the
+cryptography package, so run it through uv then; everything else needs
+only the standard library. Boot stage 2 still checks each image itself,
+version included, before it installs or runs it. The header is the one
+tools/boot/sign_image.py writes; see
+documentation/system_memory.md#the-signed-images.
 
 The record is the one in boot/inc/boot_meta.h, which has the field table;
 documentation/system_memory.md#the-update-metadata describes how boot stage 2
@@ -115,11 +107,7 @@ def describe(record: dict) -> str:
             f"trial {SLOT_NAMES[record['trial']]}")
 
 
-TABLE_FORMAT = "{:<%d}{:<10}{:<6}{:<9}{:<7}{}"
-
-
-def offset_name(offset: int) -> str:
-    return f"0x{offset:06X}"
+TABLE_FORMAT = "{:<12}{:<10}{:<6}{:<9}{:<7}{}"
 
 
 def address_name(address: int) -> str:
@@ -127,27 +115,22 @@ def address_name(address: int) -> str:
 
 
 def table(copies: list[dict | None],
-          offsets: tuple[int, int] = META_OFFSETS,
-          name=offset_name) -> list[str]:
-    """The two copies as a titled table, one row each, by QSPI offset, or
-    as name gives each offset. The copy boot stage 2 uses is marked
-    current, and the other valid one previous."""
+          addresses: tuple[int, int] = META_ADDRESSES) -> list[str]:
+    """The two copies as a table, one row each, by CPU address. The copy
+    boot stage 2 uses is marked current, and the other valid one
+    previous."""
     chosen = newest(copies)
-    names = [name(offset) for offset in offsets]
-    width = max(11, max(len(text) for text in names) + 2)
-    form = TABLE_FORMAT % width
-    lines = ["Update metadata in QSPI flash",
-             form.format("Record at", "Sequence", "Good", "Pending",
-                         "Trial", "").rstrip(),
-             form.format("---------", "--------", "----", "-------",
-                         "-----", "").rstrip()]
-    for index, (text, record) in enumerate(zip(names, copies)):
+    lines = [TABLE_FORMAT.format("Record at", "Sequence", "Good", "Pending",
+                                 "Trial", "").rstrip(),
+             TABLE_FORMAT.format("---------", "--------", "----", "-------",
+                                 "-----", "").rstrip()]
+    for index, (address, record) in enumerate(zip(addresses, copies)):
         if record is None:
-            lines.append(f"{text:<{width}}not valid")
+            lines.append(f"{address_name(address):<12}not valid")
         else:
             mark = "<- current" if index == chosen else "(previous)"
-            lines.append(form.format(
-                text, record["sequence"],
+            lines.append(TABLE_FORMAT.format(
+                address_name(address), record["sequence"],
                 SLOT_NAMES[record["good"]],
                 SLOT_NAMES[record["pending"]], SLOT_NAMES[record["trial"]],
                 mark))
@@ -168,10 +151,6 @@ def decode_header(raw: bytes) -> dict | str:
     return {"version": version,
             "image_size": HEADER_SIZE + program_size + SIGNATURE_SIZE,
             "load_address": load_address}
-
-
-SLOT_FORMAT = "{:<6}{:<10}{:<9}{:<13}{}"
-SLOT_FORMAT_VERIFIED = "{:<6}{:<10}{:<9}{:<13}{:<14}{}"
 
 
 def load_keys(directory: Path) -> dict[str, bytes]:
@@ -210,38 +189,6 @@ def signature_text(names: list[str] | None) -> str:
     if not names:
         return "not valid with any key in keys/"
     return "valid: " + ", ".join(names)
-
-
-def slot_table(headers: list[dict | str],
-               offsets: tuple[int, int] = SLOT_OFFSETS,
-               signatures: list[list[str] | None] | None = None
-               ) -> list[str]:
-    """The two slots' headers as a titled table, one row each, with each
-    signature's result if signatures is given"""
-    verified = signatures is not None
-    signatures = signatures or [None, None]
-    title = ("Slot images in QSPI flash (signatures checked against keys/)"
-             if verified else
-             "Slot images in QSPI flash (headers only, signatures not "
-             "checked)")
-    columns = ["Slot", "At", "Version", "Image size", "Load address"]
-    form = SLOT_FORMAT
-    if verified:
-        columns.append("Signature")
-        form = SLOT_FORMAT_VERIFIED
-    lines = [title, form.format(*columns).rstrip(),
-             form.format(*("-" * len(c) for c in columns)).rstrip()]
-    for name, offset, header, names in zip("AB", offsets, headers,
-                                           signatures):
-        if isinstance(header, str):
-            lines.append(f"{name:<6}{offset_name(offset):<10}{header}")
-        else:
-            lines.append(form.format(
-                name, offset_name(offset), header["version"],
-                f"{header['image_size']:,} B",
-                f"0x{header['load_address']:08X}",
-                signature_text(names)).rstrip())
-    return lines
 
 
 # --- The board state summary, for slots.sh show ---------------------------
@@ -412,7 +359,8 @@ def state_images(internal_header: bytes, slot_headers: list[bytes],
              form.format(*("-" * len(c) for c in columns)).rstrip()]
     rows = [("Internal flash", internal_header,
              internal_role(internal_header, running))]
-    rows += [(f"QSPI Slot {SLOT_NAMES[n]}", head, slot_roles(n, record, running))
+    rows += [(f"QSPI Slot {SLOT_NAMES[n]}", head,
+              slot_roles(n, record, running))
              for n, head in enumerate(slot_headers)]
     for index, ((name, head, role), address) in enumerate(zip(rows,
                                                               addresses)):
@@ -450,28 +398,6 @@ def main(argv: list[str] | None = None) -> int:
     write.add_argument("--trial", type=slot, default=SLOTS["none"])
     write.add_argument("output", type=Path)
 
-    show = commands.add_parser("show", help="decode the two copies")
-    show.add_argument("--at", nargs=2, type=lambda text: int(text, 0),
-                      default=META_OFFSETS, metavar="OFFSET",
-                      help="the QSPI offsets the copies were read from")
-    show.add_argument("copy1", type=Path)
-    show.add_argument("copy2", type=Path)
-
-    slots = commands.add_parser("slots", help="decode the two slots' "
-                                "image headers")
-    slots.add_argument("--at", nargs=2, type=lambda text: int(text, 0),
-                       default=SLOT_OFFSETS, metavar="OFFSET",
-                       help="the QSPI offsets the headers were read from")
-    slots.add_argument("slot_a", type=Path)
-    slots.add_argument("slot_b", type=Path)
-    slots.add_argument("--images", nargs=2, type=Path, metavar="IMAGE",
-                       help="each whole slot, from which each image is "
-                       "taken at the size its header gives; checks their "
-                       "signatures (needs the cryptography package)")
-    slots.add_argument("--keys", type=Path, default=Path("keys"),
-                       help="the public keys to check against: each "
-                       "32-byte .pub file; keys/ by default")
-
     offset_type = lambda text: int(text, 0)  # noqa: E731
 
     sig_offset = commands.add_parser(
@@ -480,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     sig_offset.add_argument("header", type=Path)
 
     state = commands.add_parser(
-        "state", help="the board state summary, the slots and the raw "
+        "state", help="the board state summary, the images and the raw "
         "metadata records, as slots.sh show prints them")
     state.add_argument("--meta", nargs=2, type=Path, required=True,
                        metavar="COPY", help="the two metadata copies")
@@ -538,22 +464,8 @@ def main(argv: list[str] | None = None) -> int:
             internal[0], slot_headers,
             (args.internal_at, *args.slot_at), record, running, signatures)
         lines += ["", "Metadata records (raw)"]
-        lines += ["  " + line for line in
-                  table(copies, tuple(args.meta_at), address_name)[1:]]
+        lines += ["  " + line for line in table(copies, tuple(args.meta_at))]
         for line in lines:
-            print(line)
-        return 0
-
-    if args.command == "slots":
-        headers = [decode_header(path.read_bytes())
-                   for path in (args.slot_a, args.slot_b)]
-        signatures = None
-        if args.images:
-            keys = load_keys(args.keys)
-            signatures = [signed_by(path.read_bytes(), keys)
-                          if path.exists() else None
-                          for path in args.images]
-        for line in slot_table(headers, tuple(args.at), signatures):
             print(line)
         return 0
 
@@ -563,17 +475,6 @@ def main(argv: list[str] | None = None) -> int:
         record = encode(args.sequence, args.good, args.pending, args.trial)
         args.output.write_bytes(load_image(record))
         print(f"Wrote {args.output}: {describe(decode(record))}")
-        return 0
-
-    copies = [decode(path.read_bytes()) for path in (args.copy1, args.copy2)]
-    for line in table(copies, tuple(args.at)):
-        print(line)
-    chosen = newest(copies)
-    if chosen < 0:
-        print("Boot stage 2 uses: neither, so no slot is in use")
-    else:
-        print("Boot stage 2 uses: the record at "
-              f"{offset_name(args.at[chosen])}")
     return 0
 
 
