@@ -9,6 +9,7 @@ build.
 | ---- | ---- | ------------- |
 | [`flash_app.jlink`](flash_app.jlink) | J-Link Commander (`JLinkExe`) | Programs the application into the chip's flash and starts it |
 | [`flash_boot.jlink`](flash_boot.jlink) | J-Link Commander (`JLinkExe`) | Programs bootloader stages 1 and 2, then starts from reset |
+| [`boot_time.sh`](boot_time.sh) | J-Link Commander, through a script it writes | Measures the time from reset until stage 2 starts the application |
 | [`kepler_demo_ozone_setup.jdebug`](kepler_demo_ozone_setup.jdebug) | Ozone | The debugger project: chip, connection, program file and FreeRTOS awareness |
 
 SEGGER SystemView, for tracing and logging, needs no project file: its
@@ -61,6 +62,39 @@ board needs this once before `make flash` gives a running application, and
 again whenever a stage changes. `loadfile` erases only the sectors a file
 covers, so the two scripts never erase each other's programs. See
 [Bootloader stages](../../documentation/build_system.md#bootloader-stages).
+
+## `boot_time.sh`
+
+Measures how long the bootloader stages take: from reset until stage 2
+calls `boot_jump()` to start the application, which is mostly the two
+signature checks. Run it from the repo root, with the stages and the
+application flashed:
+
+```bash
+tools/debug/boot_time.sh
+```
+
+It looks up `boot_jump` and `stage2_report` in stage 2's `.elf`, writes
+`build/boot_time.jlink`, and runs it: reset, zero the DWT cycle counter,
+set a breakpoint on `boot_jump`, run, and read the counter and
+`stage2_report` when it stops. It prints the cycles and milliseconds up to
+stage 2's check (mostly stage 1's check), for stage 2's check, and in
+total. The milliseconds assume 16 MHz, the internal oscillator the stages
+run on. The board then runs on into the application.
+
+On Dec 13, 2026, the total was 6.3 s with the stages built at `-Og`, and
+2.8 s at `-O2`: 0.5 s up to stage 2's check and 2.3 s for stage 2's check
+of the 131 KB application.
+
+## Reading a failed boot
+
+A stage that refuses an image stops in a loop, with the reason in
+`stage1_report` or `stage2_report`: three words, the result (see
+`boot_image_result_t` in `boot/inc/boot_image.h`, 0 is OK), the header's
+version and the check's cycle count. Find the address with
+`arm-none-eabi-nm build/stage2/kepler_demo_stage2.elf | grep report`, then
+in J-Link Commander, after `connect` and `h`, read it with `mem32 <address>
+3`.
 
 ## `kepler_demo_ozone_setup.jdebug`
 

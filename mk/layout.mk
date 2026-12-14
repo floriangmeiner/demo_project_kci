@@ -34,7 +34,11 @@ STAGE2_VTOR_OFFSET := 0x00020200
 APP_VTOR_OFFSET    := 0x00040200
 
 # For the C code in the stages, which checks and jumps to these
-LAYOUT_DEFS := -DSTAGE2_ORIGIN=$(STAGE2_ORIGIN)u \
+LAYOUT_DEFS := -DSTAGE2_IMAGE=$(STAGE2_IMAGE)u \
+               -DSTAGE2_REGION=$(STAGE2_REGION)u \
+               -DSTAGE2_ORIGIN=$(STAGE2_ORIGIN)u \
                -DSTAGE2_LENGTH=$(STAGE2_LENGTH)u \
+               -DAPP_IMAGE=$(APP_IMAGE)u \
+               -DAPP_REGION=$(APP_REGION)u \
                -DAPP_ORIGIN=$(APP_ORIGIN)u \
                -DAPP_LENGTH=$(APP_LENGTH)u

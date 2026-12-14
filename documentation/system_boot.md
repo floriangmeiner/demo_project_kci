@@ -80,6 +80,49 @@ level 1.
   image with a valid signature is still refused. The counter is kept outside
   QSPI, because QSPI is easier to rewrite.
 
+## Boot time
+
+The stages run on the 16 MHz internal oscillator that reset leaves on, and
+the signature check hashes the whole image with SHA-512 before checking the
+Ed25519 signature. Hashing is most of the boot time, and it grows with the
+application's size. The compiler's optimization level made the biggest
+difference, so the stages build at `-O2`, while the application stays at
+CubeMX's `-Og`.
+
+Measured on Dec 13, 2026 with `tools/debug/boot_time.sh`, from reset until
+stage 2 jumps to the application. The application image was 131,920 bytes
+and the stage 2 image 16,620 bytes:
+
+| Optimization | Up to stage 2's check | Stage 2's check | Reset to application |
+| ------------ | --------------------- | --------------- | -------------------- |
+| `-Og`        | 1.30 s                | 5.01 s          | 6.31 s               |
+| `-O2`        | 0.53 s                | 2.25 s          | 2.78 s               |
+
+"Up to stage 2's check" is mostly stage 1 checking stage 2.
+
+`-O2` speeds up both parts of a check:
+
+| Part of a check | `-Og` | `-O2` |
+| --------------- | ----- | ----- |
+| SHA-512, per byte | 516 cycles | 239 cycles |
+| Ed25519 signature check, once per image | 0.76 s | 0.28 s |
+
+Estimated boot times for larger applications follow from those two rows,
+with the same stage 2. They are worked out, not measured:
+
+| Application image | `-Og` | `-O2` |
+| ----------------- | ----- | ----- |
+| 131,920 bytes (Dec 13, measured) | 6.3 s | 2.8 s |
+| 256 KB | 10.5 s | 4.7 s |
+| 512 KB | 19.0 s | 8.7 s |
+| 768 KB (the whole application region) | 27.4 s | 12.6 s |
+
+Turning on the caches would hardly help: at 16 MHz the flash needs no wait
+states, so it already keeps up with the CPU. A faster boot would need a
+faster clock in the stages, and stage 2 would then have to switch back to
+the internal oscillator before the jump, because the application's clock
+setup expects to start from it.
+
 ## Where the images live
 
 | Location            | Contents                           |

@@ -96,7 +96,8 @@ stage1/
 stage2/
   Makefile                  stage 2, the main bootloader
   src/main.c
-boot/                       code both stages share, such as boot_jump.c
+boot/                       code both stages share: the image check and
+                            the jump
 app/
   Makefile                  the application: CubeMX, SEGGER and our code
   src/                      our code, such as link.c and link_packet.c
@@ -282,14 +283,20 @@ of linking a program at the wrong address.
 command line if given, so stage 2's and the application's makefiles pass
 both. No generated file changes.
 
-**Both stages jump the same way,** with `boot/src/boot_jump.c`: set `VTOR`,
-load the stack pointer from the table's first word, and branch to its second.
-Before that, `boot_vectors_ok()` checks the stack pointer is in RAM and the
-reset handler is inside the program, so erased flash is never jumped to.
-For now that's all they check. The signed image check,
-`boot/src/boot_image.c`, is written and tested on the PC, and `make` signs
-the images (see [Signing](#signing)), but the stages don't call the check
-yet.
+**Both stages start the next program the same way,** with
+`boot_start()` in `boot/src/boot_start.c`. It runs `boot_image_check()` on
+the next signed image (see [Signing](#signing)) against the boot public
+key, and if it passes, `boot_jump()` sets `VTOR`, loads the stack pointer
+from the vector table's first word, and branches to its second. If it
+fails, the stage stops in a loop, with the result, the header's version and
+the check's cycle count in `stage1_report` or `stage2_report` for a
+debugger. The error LEDs come later in Slice 4.
+
+**The boot public key** is built into both stages from `keys/`:
+`tools/keys/gen_boot_key_header.py` writes `build/<stage>/gen/boot_key.h`
+from `keys/boot_test.pub`, the public half of the key `mk/sign.mk` signs
+with. `make BOOT_KEY=path/to/key.seed` changes both, using the `.pub` next
+to it.
 
 **Flashing:** `make flash-boot` loads stage 1 and the signed stage 2 with
 `tools/debug/flash_boot.jlink`, and `make flash` loads only the signed
@@ -298,7 +305,14 @@ The J-Link erases only the sectors a file covers, so each leaves the others
 in place. The application no longer starts from the reset address, so a
 board needs `make flash-boot` once before the application runs.
 
-Sizes on Dec 11, at `-Og`: stage 1 948 bytes, stage 2 956 bytes.
+The stages build at `-O2` (`FW_OPT ?= -O2` in `mk/stage.mk`), not the
+application's `-Og`: the checks run at 16 MHz, and at `-Og` the boot took
+6.3 s. At `-O2` it took 2.8 s on Dec 13, most of it hashing the
+application; see [Boot time](system_boot.md#boot-time).
+`tools/debug/boot_time.sh` measures it on the board; see
+[tools/debug/README.md](../tools/debug/README.md). Sizes on Dec 13: stage 1
+12,596 bytes and stage 2 12,604 bytes, nearly all of it Monocypher's Ed25519
+check and SHA-512.
 
 ### Signing
 
@@ -590,7 +604,7 @@ They match the generated Makefile's, with the additions marked **Added**.
 | CAN smoke test switch | `-DCAN_SMOKE=0` | **Added**, in `FW_DEFS`. `make CAN_SMOKE=1` runs the smoke test in `canOpenTask`; 0 builds none |
 | ATECC608 probe switch | `-DATECC_PROBE=0` | **Added**, in `FW_DEFS`. `make ATECC_PROBE=1` runs the read-only probe once in `canOpenTask`; 0 builds none |
 | Test identity key switch | `-DLINK_TEST_KEY=1` | **Added**, in `FW_DEFS`. 1 builds in the software test key; `make LINK_TEST_KEY=0` leaves it out. See [Link keys](#link-keys) |
-| Optimization | `-Og` | `FW_OPT`; same as CubeMX's default |
+| Optimization | `-Og` | `FW_OPT`; same as CubeMX's default. The bootloader stages use `-O2`; see [Bootloader stages](#bootloader-stages) |
 | Debug info | `-g -gdwarf-2` | When `FW_DEBUG=1`, the default |
 | Warnings | `-Wall` everywhere; also `-Wextra` for `app/` | **Added.** The HAL, lwIP and SEGGER code give many `-Wextra` warnings, which would hide ours |
 | C standard | `-std=gnu17` | **Added.** It's GCC 13's default, so nothing changes; it just stays fixed |

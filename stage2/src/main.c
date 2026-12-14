@@ -1,28 +1,35 @@
 /*
  * stage2/src/main.c: stage 2, the main bootloader, started by stage 1.
  *
- * It checks the application and starts it; see
- * documentation/system_boot.md. For now it checks only the application's
- * vector table: the header, signature and version checks come with the
- * image check in Slice 4, and the LEDs and demo hold with their own item.
+ * It checks the signed application image against the boot public key and
+ * starts it; see documentation/system_boot.md. The version counter, the
+ * LEDs and the demo hold come with their own items; for now a failed check
+ * stops here, with the reason in stage2_report.
  *
  * Runs on the 16 MHz internal oscillator that reset leaves on, with no
  * interrupts, so there is nothing to undo before the jump.
  */
 #include <stdint.h>
 
-#include "boot_jump.h"
-#include "boot_vectors.h"
+#include "boot_key.h"
+#include "boot_start.h"
+
+/* Read it with a debugger: after a failed boot, or at the jump, where
+ * tools/debug/boot_time.sh stops. result is a boot_image_result_t, see
+ * boot_image.h. The application's startup code reuses this RAM. */
+__attribute__((used)) boot_report_t stage2_report;
 
 int main(void)
 {
-  const volatile uint32_t *vectors = (const volatile uint32_t *)APP_ORIGIN;
+  static const boot_image_rules_t app = {
+    .region_size = APP_REGION,
+    .load_address = APP_ORIGIN,
+    .public_key = BOOT_PUBLIC_KEY,
+  };
 
-  if (boot_vectors_ok(vectors[0], vectors[1], APP_ORIGIN, APP_LENGTH)) {
-    boot_jump(APP_ORIGIN);
-  }
+  /* Returns only if the check fails */
+  (void)boot_start(APP_IMAGE, &app, &stage2_report);
 
-  /* No usable application: stop here, where a debugger shows why */
   for (;;) {
   }
 }
