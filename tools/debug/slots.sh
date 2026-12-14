@@ -5,9 +5,10 @@
 #   tools/debug/slots.sh load A|B [image]   # a signed image into a slot;
 #                                           # build/app/kepler_demo_app_signed.bin
 #                                           # by default
-#   tools/debug/slots.sh meta --pending B   # write the metadata: --good,
-#                                           # --pending and --trial each take
-#                                           # A, B or none (the default)
+#   tools/debug/slots.sh meta --good A --pending B --trial none
+#                                           # write the metadata: all three
+#                                           # fields, each A, B or none
+#   tools/debug/slots.sh meta --clear       # write all three as none
 #   tools/debug/slots.sh show               # the board state: what runs,
 #                                           # each image, the metadata
 #   tools/debug/slots.sh show --verify      # also check each image's

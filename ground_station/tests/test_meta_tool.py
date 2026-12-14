@@ -79,11 +79,50 @@ def test_the_load_file_leaves_copy_2_erased():
     assert set(image[meta.SIZE:]) == {0xFF}
 
 
+def test_write_needs_the_fields_or_clear(tmp_path, capsys):
+    out = tmp_path / "meta.bin"
+    with pytest.raises(SystemExit) as stop:
+        meta.main(["write", str(out)])
+    assert stop.value.code == 2
+    assert "--clear" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_clear_writes_every_field_as_none(tmp_path):
+    out = tmp_path / "meta.bin"
+    assert meta.main(["write", "--clear", str(out)]) == 0
+    record = meta.decode(out.read_bytes()[:meta.SIZE])
+    assert (record["good"], record["pending"], record["trial"]) == (
+        NONE, NONE, NONE)
+
+
+def test_clear_goes_on_its_own(tmp_path, capsys):
+    out = tmp_path / "meta.bin"
+    with pytest.raises(SystemExit):
+        meta.main(["write", "--clear", "--good", "A", str(out)])
+    assert "on its own" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_every_field_must_be_named(tmp_path, capsys):
+    # --pending B alone would otherwise clear the good slot unnoticed
+    out = tmp_path / "meta.bin"
+    with pytest.raises(SystemExit):
+        meta.main(["write", "--pending", "B", str(out)])
+    assert "missing --good, --trial" in capsys.readouterr().err
+    assert not out.exists()
+    assert meta.main(["write", "--good", "none", "--pending", "B",
+                      "--trial", "none", str(out)]) == 0
+    record = meta.decode(out.read_bytes()[:meta.SIZE])
+    assert (record["good"], record["pending"], record["trial"]) == (
+        NONE, B, NONE)
+
+
 def test_write_then_state(tmp_path, capsys):
     """The record write makes, read back as slots.sh show reads it"""
     out = tmp_path / "meta.bin"
     assert meta.main(["write", "--pending", "b", "--good", "A",
-                      str(out)]) == 0
+                      "--trial", "none", str(out)]) == 0
     image = out.read_bytes()
     copy1 = tmp_path / "copy1.bin"
     copy2 = tmp_path / "copy2.bin"

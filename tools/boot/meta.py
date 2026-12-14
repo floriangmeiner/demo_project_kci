@@ -2,12 +2,16 @@
 and checking it through the J-Link. tools/debug/slots.sh runs it.
 
     python meta.py write --good A --pending B --trial none out.bin
+    python meta.py write --clear out.bin
     python meta.py sig-offset internal_head.bin
     python meta.py state --meta ... --internal ... --slot-a ... --slot-b ...
 
 write makes a file to load at QSPI_META_1: the record, then 0xFF up to and
 through the first record's worth of QSPI_META_2, so the J-Link leaves copy
 2 erased and boot stage 2 reads the new copy 1 whatever copy 2 held before.
+It needs all three of --good, --pending and --trial, each A, B or none, so
+nothing is written that wasn't named. --clear, on its own, writes all three
+as none, so no slot is in use.
 
 sig-offset prints where an image's signature starts, from the
 HEADER_READ_SIZE dump of its header, in hex for J-Link savebin.
@@ -423,9 +427,11 @@ def main(argv: list[str] | None = None) -> int:
     write = commands.add_parser("write", help="make a file to load at "
                                 "QSPI_META_1")
     write.add_argument("--sequence", type=int, default=1)
-    write.add_argument("--good", type=slot, default=SLOTS["none"])
-    write.add_argument("--pending", type=slot, default=SLOTS["none"])
-    write.add_argument("--trial", type=slot, default=SLOTS["none"])
+    write.add_argument("--good", type=slot)
+    write.add_argument("--pending", type=slot)
+    write.add_argument("--trial", type=slot)
+    write.add_argument("--clear", action="store_true",
+                       help="write good, pending and trial all as none")
     write.add_argument("output", type=Path)
 
     offset_type = lambda text: int(text, 0)  # noqa: E731
@@ -502,7 +508,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "write":
         if not 0 <= args.sequence <= 0xFFFFFFFF:
             parser.error("the sequence is a 32-bit number")
-        record = encode(args.sequence, args.good, args.pending, args.trial)
+        fields = {"--good": args.good, "--pending": args.pending,
+                  "--trial": args.trial}
+        missing = [name for name, value in fields.items() if value is None]
+        if args.clear:
+            if len(missing) < 3:
+                parser.error("--clear writes every slot field as none: give "
+                             "it on its own")
+            good = pending = trial = SLOTS["none"]
+        elif missing:
+            parser.error(f"missing {', '.join(missing)}: give all three of "
+                         "--good, --pending and --trial, each A, B or none, "
+                         "or --clear on its own to write all three as none")
+        else:
+            good, pending, trial = fields.values()
+        record = encode(args.sequence, good, pending, trial)
         args.output.write_bytes(load_image(record))
         print(f"Wrote {args.output}: {describe(decode(record))}")
     return 0

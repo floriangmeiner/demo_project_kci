@@ -169,14 +169,18 @@ Slice 7. Run it from the repo root:
 ```bash
 tools/debug/slots.sh load B                    # the built application
 tools/debug/slots.sh load A path/to/image.bin  # any signed image
-tools/debug/slots.sh meta --pending B          # --good, --pending, --trial
+tools/debug/slots.sh meta --good A --pending B --trial none
+tools/debug/slots.sh meta --clear              # no slot in use
 tools/debug/slots.sh show                      # the board state
 tools/debug/slots.sh show --verify             # and check the signatures
 ```
 
-`load` takes `build/app/kepler_demo_app_signed.bin` by default. The
-metadata options each take A, B or none, the default. The J-Link programs
-QSPI directly, through its flash bank at `0x90000000`.
+`load` takes `build/app/kepler_demo_app_signed.bin` by default. `meta`
+needs all three of `--good`, `--pending` and `--trial`, each A, B or none,
+so nothing is written that you didn't name. `--clear` on its own writes all
+three as none, so no slot is in use. With a field missing, or with nothing
+after it, `meta` stops with a message and writes nothing. The J-Link
+programs QSPI directly, through its flash bank at `0x90000000`.
 `meta` runs `tools/boot/meta.py` to make the record, writes it as copy 1
 and erases copy 2, so boot stage 2 reads the new record whatever was there
 before. Each command resets the board and lets it run afterwards, so a
@@ -249,7 +253,7 @@ To install a new version, as tested on Dec 14, 2026:
 ```bash
 make APP_VERSION=2 app
 tools/debug/slots.sh load B
-tools/debug/slots.sh meta --pending B
+tools/debug/slots.sh meta --good none --pending B --trial none
 tools/debug/slots.sh show
 ```
 
@@ -273,9 +277,10 @@ To test a rollback, as on Dec 14, 2026, with version 3 good in slot A:
 ```bash
 make APP_VERSION=4 APP_CONFIRM=0 app
 tools/debug/slots.sh load B
-tools/debug/slots.sh meta --good A --pending B   # installs version 4
-sleep 10                                          # it doesn't confirm
-tools/debug/slots.sh show                         # resets: rolls back to A
+# installs version 4
+tools/debug/slots.sh meta --good A --pending B --trial none
+sleep 10                            # it doesn't confirm
+tools/debug/slots.sh show           # resets: rolls back to A
 ```
 
 The `show` after the `sleep` still shows slot B on trial, because it reads
