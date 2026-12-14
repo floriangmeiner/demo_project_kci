@@ -7,6 +7,10 @@
 #   make flash-boot
 #                 build, then flash stage 1 and stage 2 through the J-Link;
 #                 needed once per board, and after a stage changes
+#   make counter-reset
+#                 erase the version counter (sector 3) through the J-Link,
+#                 so any application version starts again; needed once per
+#                 board before stage 2 uses the counter
 #   make size     show each program's section sizes
 #   make test     run the C unit tests (into build/test/) and the ground
 #                 station's Python tests (needs uv)
@@ -26,7 +30,8 @@ ifeq ($(filter -j%,$(MAKEFLAGS)),)
   JOBS := -j$(shell nproc)
 endif
 
-.PHONY: all stage1 stage2 app flash flash-boot size test keys clean
+.PHONY: all stage1 stage2 app flash flash-boot counter-reset size test keys \
+        clean
 
 all: stage1 stage2 app
 
@@ -39,6 +44,9 @@ flash: app
 
 flash-boot: stage1 stage2
 	JLinkExe -CommandFile tools/debug/flash_boot.jlink
+
+counter-reset:
+	JLinkExe -CommandFile tools/debug/counter_reset.jlink
 
 size: all
 	arm-none-eabi-size $(ELFS)

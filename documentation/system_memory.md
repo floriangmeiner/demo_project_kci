@@ -15,7 +15,7 @@ bootloader stages.
 | Internal flash     | 1 MB   | Inside the STM32 | Stage 1, stage 2, provisioning data, running application |
 | QSPI flash         | 16 MB  | QSPI            | Update images in slots A and B, update metadata   |
 | ATECC608           | 16 slots | I2C           | Device private key, optional counter              |
-| OTP                | 1 KB   | Inside the STM32 | Version counter (one of two options)              |
+| OTP                | 1 KB   | Inside the STM32 | Unused; the version counter in a production build |
 | SRAM               | 320 KB | Inside the STM32 | Stacks, heap, network buffers, session keys       |
 | Backup SRAM        | 4 KB   | Inside the STM32 | Reset reasons and fault log                       |
 | Pi 5 microSD       | Varies | Inside the Pi   | Daemon, ground station private key, device public key |
@@ -29,7 +29,7 @@ sector boundaries.
 | ------ | ------------ | ------ | ------------------------------------------------------ |
 | 0-1    | `0x08000000` | 64 KB  | Stage 1 and the boot public key (write-protected)      |
 | 2      | `0x08010000` | 32 KB  | Reserved for provisioning data; not built              |
-| 3      | `0x08018000` | 32 KB  | Reserved                                               |
+| 3      | `0x08018000` | 32 KB  | The version counter (erasable: a demo, not production) |
 | 4      | `0x08020000` | 128 KB | The signed stage 2 image                               |
 | 5-7    | `0x08040000` | 768 KB | The signed application image                           |
 
@@ -40,6 +40,11 @@ sector boundaries.
 - **Sector 2** was planned for provisioning data such as the ground station
   public key. That key is built into the application for now, which the
   boot signature covers, so nothing needs this sector yet.
+- **Sector 3** holds the version counter since Dec 13: a list of 32-bit
+  records, each a version written by stage 2. It's erasable on purpose, so
+  testing burns no OTP; that is a weakness a production build must not
+  have. See [Version
+  counter](system_threat_model.md#10-version-counter).
 - **Stage 2** has sector 4 to itself, so replacing it erases only that
   sector. It needs the same signature check, and from Slice 6 the QSPI
   driver and the copy into internal flash, so 128 KB leaves room.
@@ -105,11 +110,11 @@ application, both check in this order:
    sectors, sector 4 or sectors 5 to 7.
 3. Load address: the only one allowed for that image.
 4. The signature, over the 512 + Image size bytes.
-5. For the application only, the version, against the version counter, once
-   that exists. Stage 1 doesn't check stage 2's version, because only the
-   J-Link installs stage 2 for now.
-6. That the vector table's stack pointer is in RAM and its reset handler is
+5. That the vector table's stack pointer is in RAM and its reset handler is
    inside the program, before jumping.
+6. The version: at least the version counter, for the application only.
+   Stage 1 doesn't check stage 2's version, because only the J-Link installs
+   stage 2 for now. A refused image gives `BOOT_IMAGE_TOO_OLD`.
 
 **Development builds** need both stages on the board, because the
 application no longer starts from the reset address. `make` signs stage 2
@@ -165,7 +170,7 @@ for the N25Q128A. See [Flash chip](peripheral_QSPI.md#flash-chip).
 | Ground station private key (Ed25519) | Pi 5 microSD                   | File permissions only                      |
 | Ground station public key (Ed25519) | Internal flash, sector 2        | Not secret; must not be replaceable        |
 | Temporary X25519 keys, session keys | STM32 and Pi RAM                | Never stored; wiped after use              |
-| Version counter                    | OTP or an ATECC608 counter (undecided) | Can only increase                    |
+| Version counter                    | Internal flash, sector 3 (demo); OTP in production | Can only increase; the demo's can be erased |
 | Software test key                  | Development builds only          | Must stay out of the release build         |
 
 ## Devices on the I2C bus
@@ -180,7 +185,7 @@ The ATECC608 has its own internal EEPROM, split into these zones:
 | Data          | 1208 bytes, 16 slots   | Device private key in one slot; the rest unused for now |
 | Configuration | Access rules per slot  | Locked once set, which is permanent                |
 | OTP           | 64 bytes               | Unused                                             |
-| Counters      | 2 monotonic counters   | Option for the version counter                     |
+| Counters      | 2 monotonic counters   | Unused; the version counter is in flash sector 3   |
 
 The exact slot assignment will be decided during provisioning. The ATECC608's
 I2C wires aren't protected, so someone with the board could watch or fake that

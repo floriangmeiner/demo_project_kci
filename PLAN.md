@@ -747,9 +747,14 @@ need QSPI. See [system_boot.md](documentation/system_boot.md).
       its own MPU setup, and turn the MPU off before jumping. Stage 1 sets
       `VTOR` to stage 2's vector table at `0x08020200`, and the application
       sets it to its own at `0x08040200`.
-- [ ] Add a version counter so an old signed image cannot be reinstalled. Store
+- [x] Add a version counter so an old signed image cannot be reinstalled. Store
       it in the F7's 1 KB OTP area (per RM0385), or state the limit in the
-      threat model.
+      threat model. Done Dec 13: in erasable flash sector 3, a weakness kept
+      on purpose for the demo, with what production should do with OTP in
+      [Version
+      counter](documentation/system_threat_model.md#10-version-counter). On
+      the board, version 2 then a signed version 1 gave "too old"; `make
+      counter-reset` undoes it.
 - [x] Write the signing script in Python, for both stage 2 and the application.
       Done Dec 12: `tools/boot/sign_image.py`, run by `make` with the test
       boot key from `make keys`, and checked against the C image check with
@@ -840,6 +845,11 @@ installs and runs it. Record a clip.
       and installs it.
 - [ ] Add the "Update gate" demo as a test: `tftp put` with no `update` command
       first gets no reply. See [Security demos](#security-demos).
+- [ ] Assess the version counter's risk once updates arrive over the link: the
+      counter is in erasable internal flash, sector 3. Check that the update
+      path can never erase or write sector 3, and that a signed old image
+      sent over TFTP is refused as too old. See [How likely the erase
+      is](documentation/system_threat_model.md#how-likely-the-erase-is).
 
 **Notes:**
 
@@ -1000,6 +1010,12 @@ so if it's skipped, say plainly that kernel work is something to grow into.
 When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
+
+- **Dec 13, 2026:** The version counter is in internal flash sector 3, not
+  OTP or the ATECC608, so testing and the rollback demo burn nothing. It's a
+  known weakness, kept on purpose because this is a demo; the threat model
+  describes what a production build should do with OTP. See [Version
+  counter](documentation/system_threat_model.md#10-version-counter).
 
 - **Dec 11, 2026:** Brought the two bootloader stages into Slice 4, which
   grows to 4 working days. Stage 1 is changed only with the J-Link and checks

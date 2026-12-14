@@ -111,3 +111,21 @@ Work still to be done goes in [TODO.md](../TODO.md), not here.
   RNG](link_security.md#the-rng). CubeMX's `MX_RNG_Init()` still turns the
   RNG on.
 - **Status:** Worked around in our code. The behaviour is in ST's HAL.
+
+## Stage 2 refuses every application as too old
+
+- **Seen:** Dec 13, 2026, before the first boot with the version counter
+- **Symptom:** LD1 never blinks after `make flash-boot` and `make flash`.
+  `stage2_report`'s first word is `00000008`, `BOOT_IMAGE_TOO_OLD`, and its
+  fourth, the counter, is a huge number. Or, after a rollback test, the
+  counter is simply higher than the image's version.
+- **Cause:** The version counter is the highest version among the records in
+  flash sector 3. On a board that ran the application before it moved to
+  `0x08040200`, sector 3 still holds old application code, and those words
+  read as very high versions. `make flash` and `make flash-boot` never erase
+  sector 3, so the counter survives reflashing, as it should.
+- **Workaround:** `make counter-reset`. It erases sector 3 and resets the
+  board, and the application's version becomes the counter again. Needed
+  once per board, and after each rollback test.
+- **Status:** Won't fix: it's how the counter works. See [Version
+  counter](system_threat_model.md#10-version-counter).

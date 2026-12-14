@@ -72,9 +72,16 @@ boot_image_result_t boot_image_check(const uint8_t *image,
     return BOOT_IMAGE_BAD_VECTORS;
   }
 
+  /* 6. Is it at least as new as the newest image started before? Read
+   * only now, once the signature shows the header is ours. info is filled
+   * first, so a refused image's version can be reported too. */
+  uint32_t version = get_u32(image + BOOT_IMAGE_VERSION_OFFSET);
   if (info != NULL) {
     info->program_size = program_size;
-    info->version = get_u32(image + BOOT_IMAGE_VERSION_OFFSET);
+    info->version = version;
+  }
+  if (version < rules->min_version) {
+    return BOOT_IMAGE_TOO_OLD;
   }
   return BOOT_IMAGE_OK;
 }
@@ -98,6 +105,8 @@ const char *boot_image_result_name(boot_image_result_t result)
     return "bad signature";
   case BOOT_IMAGE_BAD_VECTORS:
     return "bad vector table";
+  case BOOT_IMAGE_TOO_OLD:
+    return "too old";
   }
   return "unknown";
 }

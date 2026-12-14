@@ -177,8 +177,9 @@ attackers but with a stated limit.
 |     |                                | immutable root of trust          |
 | R2  | Key hash in OTP + write        | Provisioned into secure option   |
 |     | protection on stage 1          | bytes and the RoT, then locked   |
-| R3  | ATECC608 monotonic counter, or | Counter in secure flash behind   |
-|     | thermometer bits in OTP        | TrustZone                        |
+| R3  | Partial, on purpose: erasable  | Counter in secure flash behind   |
+|     | flash sector 3; OTP for        | TrustZone                        |
+|     | production. See section 10     |                                  |
 | R4  | MCUboot or custom, SW          | Same, plus OEMiRoT               |
 | R5  | Copy QSPI to internal flash,   | Same, or OTFDEC decrypt-on-fly   |
 |     | then verify                    |                                  |
@@ -230,6 +231,8 @@ against the in-scope attackers, it is already owned, and it keeps the
 schedule. Its two honest gaps are R10 (the app can use the key even
 if it cannot read it) and R11 (RDP level 1 is glitchable). Both get stated
 in the README as known limits, which is itself a good signal for the role.
+A third gap, R3's erasable version counter, is a choice for the demo, not a
+limit of the board; see [section 10](#10-version-counter).
 
 Keep the **STM32H573I-DK** as the stretch port. It closes R10 and R11 with
 TrustZone and lifecycle states, and that before-and-after comparison makes a
@@ -243,3 +246,150 @@ arrive this week.
   run with an unlocked part and say so?
 - Ed25519 in software for boot, or P-256 everywhere so boot and link share
   the ATECC608? P-256 everywhere is simpler; Ed25519 is faster in software.
+
+## 10. Version counter
+
+> **Known weakness, on purpose. This is a demo, not production.** The
+> version counter is kept in erasable flash, so anyone who can erase that
+> flash can lower it and reinstall an old, correctly signed image. A
+> production build must keep it in OTP, as described below.
+
+### Where the counter is stored
+
+| | Demo (this repo) | Production (not built) |
+| - | ---------------- | ---------------------- |
+| Memory | STM32F746 internal flash | STM32F746 OTP area |
+| Place | Sector 3, `0x08018000` to `0x0801FFFF`, 32 KB | Part of the 1 KB at `0x1FF0F000`, for example blocks 4 to 15 |
+| Set in | `COUNTER_START`, `COUNTER_SIZE` and `COUNTER_SECTOR` in `mk/layout.mk` | A release build switch, not yet written |
+| Written by | Stage 2 only, after a good check | Stage 2 only, after the application confirms itself |
+| Erased by | `make counter-reset` (the J-Link), or any code that drives the flash controller | Nothing: OTP can't be erased |
+| Room | 8,192 raises, then the sector is erased and starts again | About 192 raises for the life of the device |
+
+The counter is not in QSPI flash, the ATECC608, backup SRAM or the image
+header. The header holds only each image's own version, which the counter
+is compared with.
+
+### What the demo does
+
+Stage 2 keeps the lowest application version it accepts in sector 3 of
+internal flash, `0x08018000`, 32 KB. The sector is a list of 32-bit
+records. Each record holds a version, inverted, so erased flash
+(`0xFFFFFFFF`) reads as version 0. The counter is the highest version in
+the list.
+
+- Stage 2 reads the counter, then refuses an application whose version is
+  lower, with `BOOT_IMAGE_TOO_OLD`. The version is read only after the
+  signature check, so it can't be edited to get past the counter.
+- After a good check, stage 2 writes the application's version into the next
+  erased record if it is higher than the counter, then starts the
+  application.
+- `make counter-reset` erases sector 3 with the J-Link, which sets the
+  counter back to 0. A board needs it once, before stage 2 first uses the
+  counter, because sector 3 may still hold old code. Old code reads as a
+  very high counter that refuses every image.
+
+The code is `boot/src/boot_counter.c` (reading the records, with host unit
+tests) and `boot/src/boot_counter_flash.c` (writing them on the board).
+
+### Why erasable flash
+
+- Every write to OTP is permanent. Testing the counter, and repeating the
+  rollback demo, would use up OTP on the only board, with no way back.
+- With sector 3, the rollback demo can be run as often as needed:
+  `make counter-reset` puts the board back.
+
+### Weaknesses this leaves
+
+| Weakness | Who can use it | Production answer |
+| -------- | -------------- | ----------------- |
+| Sector 3 can be erased, which lowers the counter to 0 | Anyone with the debugger (T4); code that can drive the flash controller (T5) | OTP, which can't be erased |
+| When all 8,192 records are used, stage 2 erases the sector before writing; a reset in between loses the counter | Someone who can cut the power at that moment, after 8,192 raises | OTP isn't erased, so there is no window |
+| The counter is raised before the application confirms itself | Nobody; but a bad update can't fall back to the older image | Raise it only after the confirm step (Slice 6) |
+| A failed write still starts the application | Nobody; the counter just stays lower | Record the failure and report it in telemetry (R13) |
+
+### How likely the erase is
+
+Erasing sector 3 takes one of two things:
+
+- **The debug port.** Someone connects a J-Link or another SWD or JTAG
+  probe and erases the sector. In orbit, nobody can reach the debug port, so
+  this attack needs access before launch (T4), at the integration site or
+  in the supply chain. Readout protection level 1 (R11) and
+  write protection (R12) are meant to close that window before launch.
+- **Code on the STM32.** Any code running on the chip can unlock the flash
+  controller and erase sector 3. Today that means stage 2, which only ever
+  writes the counter, or a bug in the application that an attacker can use
+  to run code (T5). The planned MPU setup blocks flash writes from the
+  application, which narrows this.
+
+**Today the risk is low.** The debug port can't be reached in orbit, and
+nothing that arrives over the link writes flash.
+
+**The TFTP update (Slice 7) changes that, and must be assessed then.** For
+the first time, data from the ground (T3) decides what gets written to
+flash, and the update code needs to erase and program flash to do it. Before
+that slice is done, check:
+
+- that the update path writes only to the inactive slot in QSPI, and can
+  never erase or program internal flash sector 3, whatever the image's
+  length, address or block number says;
+- whether the code that writes flash is in the application, where an
+  application bug could reach it, or only in stage 2;
+- that the MPU still blocks flash writes from every application thread
+  while an update runs;
+- that a rejected or interrupted transfer leaves the counter unchanged;
+- what an attacker who sends a correctly signed old image over TFTP sees:
+  it must be refused as too old, as on the board on Dec 13.
+
+If any of these fails, the erasable counter stops being a demo shortcut
+and becomes a real way to roll the firmware back from the ground.
+
+### What production should do with OTP
+
+A production build would choose the OTP back end, for example with a
+`make RELEASE=1` switch. **That switch doesn't exist in this repo**, and
+nothing in it writes OTP. This is what it should do.
+
+**The OTP area.** RM0385 describes 1,024 bytes of OTP at `0x1FF0F000`, in 16
+blocks of 64 bytes, with 16 lock bytes from `0x1FF0F400`. Each bit can be
+programmed from 1 to 0 once and never erased. Writing `0x00` to a block's
+lock byte makes the whole block read-only. Check these addresses against
+RM0385 before writing a single byte.
+
+**The same records, without the erase.** Keep the record format the demo
+uses: one 32-bit word per raise, holding the inverted version, and the
+counter as the highest version written. `boot_counter_value()` reads OTP
+words unchanged. Only two things differ:
+
+- the records start in OTP, not at `0x08018000`;
+- there is no erase. When every record is used, the counter stays at its
+  last value, and stage 2 reports that it couldn't raise it.
+
+Each word is written once, from erased to its value, which the flash
+controller allows.
+
+**Budget the space.** 1 KB is 256 words, shared with anything else kept in
+OTP, such as the boot key's hash (R2). For example, blocks 0 and 1 could
+hold the key hash and be locked, and blocks 4 to 15 the counter: 192
+raises for the life of the device. Don't lock the counter's blocks, because
+a locked block takes no more raises.
+
+**Raise rarely, with a security version.** 192 raises is too few to raise on
+every build. Give the header a separate security version, in its reserved
+bytes, and raise that only when a release fixes a security flaw. Ordinary
+releases keep the same security version, so they install without using
+OTP.
+
+**Raise only after the confirm step.** OTP can't be lowered. If stage 2
+raised the counter before a new image proved itself, a bad update could
+never fall back to the previous image. Raise it only after the application
+confirms itself (R4, Slice 6), and keep the previous slot until then.
+
+**Lock everything around it.** The counter is only as strong as the code
+that reads it: write-protect stage 1 and stage 2 (R12), set readout
+protection level 1 (R11, **never level 2**), and refuse the test boot key in
+a release build.
+
+**Test it on a spare board.** Every test write uses OTP for good. Run the
+first release build on a board kept for the purpose, not on the
+development board, and write down each word written.

@@ -110,6 +110,7 @@ void setUp(void)
 
   rules.load_address = LOAD_ADDRESS;
   rules.public_key = public_key;
+  rules.min_version = 0;
   build(REGION_SIZE, PROGRAM_SIZE);
 }
 
@@ -263,7 +264,7 @@ static void test_a_flipped_program_byte_is_a_bad_signature(void)
 
 static void test_a_raised_version_is_a_bad_signature(void)
 {
-  /* The version isn't checked here, but it is signed */
+  /* The version is signed like every other header field */
   put_u32(image + BOOT_IMAGE_VERSION_OFFSET, VERSION + 1u);
   TEST_ASSERT_EQUAL(BOOT_IMAGE_BAD_SIGNATURE, check());
 }
@@ -309,6 +310,37 @@ static void test_a_signed_image_with_a_reset_handler_outside_fails(void)
           LOAD_ADDRESS + PROGRAM_SIZE + 1u);
   sign(PROGRAM_SIZE);
   TEST_ASSERT_EQUAL(BOOT_IMAGE_BAD_VECTORS, check());
+}
+
+/* --- 6. Version ------------------------------------------------------------ */
+
+static void test_an_image_at_the_minimum_version_passes(void)
+{
+  rules.min_version = VERSION;
+  TEST_ASSERT_EQUAL(BOOT_IMAGE_OK, check());
+}
+
+static void test_an_image_below_the_minimum_version_is_too_old(void)
+{
+  rules.min_version = VERSION + 1u;
+  boot_image_info_t info = {0};
+  TEST_ASSERT_EQUAL(BOOT_IMAGE_TOO_OLD, boot_image_check(image, &rules, &info));
+  TEST_ASSERT_EQUAL_UINT32(VERSION, info.version);  /* reported anyway */
+}
+
+static void test_the_highest_minimum_refuses_every_lower_version(void)
+{
+  rules.min_version = 0xFFFFFFFFu;
+  TEST_ASSERT_EQUAL(BOOT_IMAGE_TOO_OLD, check());
+}
+
+static void test_a_raised_version_is_still_a_bad_signature(void)
+{
+  /* Editing the version to get past the minimum breaks the signature,
+   * which is checked first */
+  rules.min_version = VERSION + 1u;
+  put_u32(image + BOOT_IMAGE_VERSION_OFFSET, VERSION + 1u);
+  TEST_ASSERT_EQUAL(BOOT_IMAGE_BAD_SIGNATURE, check());
 }
 
 /* --- The shared vectors, signed by sign_image.py ------------------------ */
@@ -359,10 +391,10 @@ static void test_monocypher_signs_the_same_image(void)
 
 static void test_every_result_has_its_own_name(void)
 {
-  for (int a = BOOT_IMAGE_OK; a <= BOOT_IMAGE_BAD_VECTORS; a++) {
+  for (int a = BOOT_IMAGE_OK; a <= BOOT_IMAGE_TOO_OLD; a++) {
     const char *name = boot_image_result_name((boot_image_result_t)a);
     TEST_ASSERT_NOT_EQUAL(0, strcmp(name, "unknown"));
-    for (int b = a + 1; b <= BOOT_IMAGE_BAD_VECTORS; b++) {
+    for (int b = a + 1; b <= BOOT_IMAGE_TOO_OLD; b++) {
       TEST_ASSERT_NOT_EQUAL(
           0, strcmp(name, boot_image_result_name((boot_image_result_t)b)));
     }
@@ -396,6 +428,10 @@ int main(void)
   RUN_TEST(test_an_unsigned_image_fails);
   RUN_TEST(test_a_signed_image_with_a_bad_stack_pointer_fails);
   RUN_TEST(test_a_signed_image_with_a_reset_handler_outside_fails);
+  RUN_TEST(test_an_image_at_the_minimum_version_passes);
+  RUN_TEST(test_an_image_below_the_minimum_version_is_too_old);
+  RUN_TEST(test_the_highest_minimum_refuses_every_lower_version);
+  RUN_TEST(test_a_raised_version_is_still_a_bad_signature);
   RUN_TEST(test_images_from_the_signing_script_pass);
   RUN_TEST(test_the_vectors_key_matches_its_seed);
   RUN_TEST(test_monocypher_signs_the_same_image);

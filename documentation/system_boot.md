@@ -78,7 +78,10 @@ level 1.
 - **Signature:** proves the image is ours and that no byte has changed.
 - **Version:** must not be lower than the stored version counter, so an old
   image with a valid signature is still refused. The counter is kept outside
-  QSPI, because QSPI is easier to rewrite.
+  QSPI, because QSPI is easier to rewrite. In this demo it is in internal
+  flash sector 3, which the J-Link can erase: a weakness kept on purpose,
+  explained with what production should do in [Version
+  counter](system_threat_model.md#10-version-counter).
 
 ## Boot time
 

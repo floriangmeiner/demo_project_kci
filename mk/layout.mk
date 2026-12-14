@@ -16,6 +16,13 @@ IMAGE_SIG_SIZE    := 64
 STAGE1_ORIGIN := 0x08000000
 STAGE1_LENGTH := 65536
 
+# Sector 3, 32 KB: the version counter, see boot/inc/boot_counter.h.
+# Erasable, so a demo, not production: see
+# documentation/system_threat_model.md#10-version-counter
+COUNTER_START  := 0x08018000
+COUNTER_SIZE   := 32768
+COUNTER_SECTOR := 3
+
 # Sector 4, 128 KB: 131072 - 512 - 64
 STAGE2_IMAGE  := 0x08020000
 STAGE2_REGION := 131072
@@ -41,4 +48,7 @@ LAYOUT_DEFS := -DSTAGE2_IMAGE=$(STAGE2_IMAGE)u \
                -DAPP_IMAGE=$(APP_IMAGE)u \
                -DAPP_REGION=$(APP_REGION)u \
                -DAPP_ORIGIN=$(APP_ORIGIN)u \
-               -DAPP_LENGTH=$(APP_LENGTH)u
+               -DAPP_LENGTH=$(APP_LENGTH)u \
+               -DCOUNTER_START=$(COUNTER_START)u \
+               -DCOUNTER_SIZE=$(COUNTER_SIZE)u \
+               -DCOUNTER_SECTOR=$(COUNTER_SECTOR)u

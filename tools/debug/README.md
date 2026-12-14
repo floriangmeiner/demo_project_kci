@@ -9,6 +9,7 @@ build.
 | ---- | ---- | ------------- |
 | [`flash_app.jlink`](flash_app.jlink) | J-Link Commander (`JLinkExe`) | Programs the application into the chip's flash and starts it |
 | [`flash_boot.jlink`](flash_boot.jlink) | J-Link Commander (`JLinkExe`) | Programs bootloader stages 1 and 2, then starts from reset |
+| [`counter_reset.jlink`](counter_reset.jlink) | J-Link Commander, through `make counter-reset` | Erases the version counter in sector 3, then starts from reset |
 | [`boot_time.sh`](boot_time.sh) | J-Link Commander, through a script it writes | Measures the time from reset until stage 2 starts the application |
 | [`kepler_demo_ozone_setup.jdebug`](kepler_demo_ozone_setup.jdebug) | Ozone | The debugger project: chip, connection, program file and FreeRTOS awareness |
 
@@ -89,12 +90,30 @@ of the 131 KB application.
 ## Reading a failed boot
 
 A stage that refuses an image stops in a loop, with the reason in
-`stage1_report` or `stage2_report`: three words, the result (see
-`boot_image_result_t` in `boot/inc/boot_image.h`, 0 is OK), the header's
-version and the check's cycle count. Find the address with
+`stage1_report` or `stage2_report`. Find the address with
 `arm-none-eabi-nm build/stage2/kepler_demo_stage2.elf | grep report`, then
 in J-Link Commander, after `connect` and `h`, read it with `mem32 <address>
-3`.
+5`. The five words are:
+
+| Word | Holds |
+| ---- | ----- |
+| 1 | The result: `boot_image_result_t` in `boot/inc/boot_image.h`. 0 is OK, 6 a bad signature, 8 too old |
+| 2 | The image's version, when the result is OK or too old |
+| 3 | The check's cycle count, at 16 MHz |
+| 4 | The version counter (stage 2; 0 in stage 1) |
+| 5 | Stage 2 only: 1 if it raised the counter, 2 if the write failed |
+
+The version counter itself is in sector 3: `mem32 08018000 4` shows the
+first records, each a version inverted, so `FFFFFFFE` is version 1 and
+`FFFFFFFF` is unused. `make counter-reset` erases them.
+
+For example, on Dec 13, 2026, after `make APP_VERSION=2 flash` and then
+`make APP_VERSION=1 flash`, stage 2 refused version 1:
+
+```
+08018000 = FFFFFFFE FFFFFFFD FFFFFFFF FFFFFFFF
+2000001C = 00000008 00000001 021F3649 00000002
+```
 
 ## `kepler_demo_ozone_setup.jdebug`
 

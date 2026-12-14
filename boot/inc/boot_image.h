@@ -42,6 +42,7 @@ typedef enum {
   BOOT_IMAGE_BAD_LOAD_ADDRESS,
   BOOT_IMAGE_BAD_SIGNATURE,
   BOOT_IMAGE_BAD_VECTORS,       /* see boot_vectors_ok() */
+  BOOT_IMAGE_TOO_OLD,           /* version below rules->min_version */
 } boot_image_result_t;
 
 /* Where an image may be, and what it must say about itself */
@@ -49,9 +50,11 @@ typedef struct {
   uint32_t region_size;   /* bytes for header, program and signature */
   uint32_t load_address;  /* the only Load address accepted */
   const uint8_t *public_key;  /* BOOT_IMAGE_KEY_SIZE bytes */
+  uint32_t min_version;   /* the lowest version accepted; 0 accepts any */
 } boot_image_rules_t;
 
-/* What a good image says about itself, valid only after BOOT_IMAGE_OK */
+/* What a good image says about itself, valid only after BOOT_IMAGE_OK or
+ * BOOT_IMAGE_TOO_OLD */
 typedef struct {
   uint32_t program_size;
   uint32_t version;
@@ -65,9 +68,10 @@ typedef struct {
  *      the program holds at least a stack pointer and a reset handler;
  *   3. load address: rules->load_address;
  *   4. the Ed25519 signature over the header and the program;
- *   5. the program's vector table, with boot_vectors_ok().
- * The version isn't checked here: stage 2 compares info->version with the
- * version counter. info may be NULL. Reads no byte past the region.
+ *   5. the program's vector table, with boot_vectors_ok();
+ *   6. the version: at least rules->min_version. Stage 2 sets it from the
+ *      version counter (see boot_counter.h); stage 1 leaves it 0.
+ * info may be NULL. Reads no byte past the region.
  */
 boot_image_result_t boot_image_check(const uint8_t *image,
                                      const boot_image_rules_t *rules,

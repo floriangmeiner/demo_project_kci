@@ -12,7 +12,8 @@
 #include <stdint.h>
 
 #include "boot_key.h"
-#include "boot_start.h"
+#include "boot_check.h"
+#include "boot_jump.h"
 
 /* Read it with a debugger after a failed boot: result is a
  * boot_image_result_t, see boot_image.h. Stage 2's startup code reuses
@@ -27,8 +28,11 @@ int main(void)
     .public_key = BOOT_PUBLIC_KEY,
   };
 
-  /* Returns only if the check fails */
-  (void)boot_start(STAGE2_IMAGE, &stage2, &stage1_report);
+  /* Stage 2's version isn't checked: min_version stays 0. Stage 1 is
+   * changed only with the J-Link, and so is its key. */
+  if (boot_check(STAGE2_IMAGE, &stage2, &stage1_report) == BOOT_IMAGE_OK) {
+    boot_jump(STAGE2_ORIGIN);
+  }
 
   for (;;) {
   }

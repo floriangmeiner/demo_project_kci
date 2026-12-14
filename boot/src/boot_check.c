@@ -1,10 +1,9 @@
 /*
- * boot_start.c: check the next signed image and start its program. See
- * boot_start.h.
+ * boot_check.c: check the next signed image, timed, into a report. See
+ * boot_check.h.
  */
-#include "boot_start.h"
+#include "boot_check.h"
 
-#include "boot_jump.h"
 #include "stm32f7xx.h"
 
 /* The Cortex-M7's DWT registers are locked until this key is written to
@@ -18,7 +17,7 @@ static void cycle_counter_on(void)
   DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 }
 
-boot_image_result_t boot_start(uint32_t image_start,
+boot_image_result_t boot_check(uint32_t image_start,
                                const boot_image_rules_t *rules,
                                boot_report_t *report)
 {
@@ -31,9 +30,5 @@ boot_image_result_t boot_start(uint32_t image_start,
   report->check_cycles = DWT->CYCCNT - start;
   report->result = result;
   report->version = info.version;
-
-  if (result == BOOT_IMAGE_OK) {
-    boot_jump(rules->load_address);
-  }
   return result;
 }

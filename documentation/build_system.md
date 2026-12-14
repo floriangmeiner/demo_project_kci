@@ -96,8 +96,8 @@ stage1/
 stage2/
   Makefile                  stage 2, the main bootloader
   src/main.c
-boot/                       code both stages share: the image check and
-                            the jump
+boot/                       code both stages share: the image check, the
+                            version counter and the jump
 app/
   Makefile                  the application: CubeMX, SEGGER and our code
   src/                      our code, such as link.c and link_packet.c
@@ -283,14 +283,23 @@ of linking a program at the wrong address.
 command line if given, so stage 2's and the application's makefiles pass
 both. No generated file changes.
 
-**Both stages start the next program the same way,** with
-`boot_start()` in `boot/src/boot_start.c`. It runs `boot_image_check()` on
-the next signed image (see [Signing](#signing)) against the boot public
-key, and if it passes, `boot_jump()` sets `VTOR`, loads the stack pointer
-from the vector table's first word, and branches to its second. If it
-fails, the stage stops in a loop, with the result, the header's version and
-the check's cycle count in `stage1_report` or `stage2_report` for a
-debugger. The error LEDs come later in Slice 4.
+**Both stages start the next program the same way.** `boot_check()` in
+`boot/src/boot_check.c` runs `boot_image_check()` on the next signed image
+(see [Signing](#signing)) against the boot public key, timed, and records
+the result in `stage1_report` or `stage2_report` for a debugger. If it
+passes, `boot_jump()` sets `VTOR`, loads the stack pointer from the vector
+table's first word, and branches to its second. If it fails, the stage
+stops in a loop. The error LEDs come later in Slice 4.
+
+**Stage 2 also checks the version counter.** It reads the counter from
+sector 3 (`boot/src/boot_counter_flash.c`), refuses an older application,
+and after a good check raises the counter to the application's version
+before the jump. Sector 3 is erasable, a weakness kept on purpose for the
+demo; see [Version
+counter](system_threat_model.md#10-version-counter). `make counter-reset`
+erases it with `tools/debug/counter_reset.jlink`, which a board needs once
+before stage 2 first uses the counter, and which undoes a rollback test.
+`make APP_VERSION=n flash` signs and flashes the application as version n.
 
 **The boot public key** is built into both stages from `keys/`:
 `tools/keys/gen_boot_key_header.py` writes `build/<stage>/gen/boot_key.h`
@@ -568,7 +577,7 @@ is bad.
 The unit test Makefile builds the tests for `boot/` with rules of their own,
 because that code isn't in `app/`.
 
-`tests/unit/test_boot_image.c` (28 tests) checks `boot_image_check()` with
+`tests/unit/test_boot_image.c` (32 tests) checks `boot_image_check()` with
 the real Monocypher, on images it signs itself with RFC 8032 TEST 1's key.
 Each image sits in a buffer exactly the region's size, so AddressSanitizer
 fails any read past it. A good image passes, including one filling the
@@ -580,9 +589,20 @@ missing signature, and every third bit of the header, program and signature
 flipped in turn, which takes about 2.5 s; and a signed image with a bad
 stack pointer or reset handler. A raised version, a changed reserved byte
 and a shrunk size each fail the signature, because the header is signed.
+The version passes at the minimum and is too old below it, with its
+version still reported; raising the version to get past the minimum fails
+the signature, which is checked first.
 Then the shared vectors: both images pass, Monocypher derives the same
 public key from the vector's seed, and re-signs the application image to
 the signing script's exact signature.
+
+`tests/unit/test_boot_counter.c` (11 tests) checks how the version
+counter's records are read: erased flash is 0, the highest version wins
+even when a lower one was written later, an erased record in the middle is
+ignored, and zeroed flash, such as old code, reads as the highest counter.
+The next record follows the last one written, never a gap before it, and a
+used last record means the sector is full. The flash writes run only on the
+board.
 
 `tests/unit/test_boot_vectors.c` (8 tests) checks `boot_vectors_ok()`: a
 linked program passes; erased or zeroed flash fails; the stack pointer must
