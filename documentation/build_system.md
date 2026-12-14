@@ -609,6 +609,14 @@ The next record follows the last one written, never a gap before it, and a
 used last record means the sector is full. The flash writes run only on the
 board.
 
+`tests/unit/test_boot_meta.c` (22 tests) checks the update metadata's
+record: CRC-32 against the standard check value, the fields at their
+documented offsets, every slot combination read back, and each field
+refused on its own when wrong, even with a correct CRC. Every flipped bit
+is refused. Two buffers stand in for the two copies: writes alternate
+between them, and a write cut short at any of the 20 bytes leaves the
+previous record as the newest.
+
 `tests/unit/test_boot_vectors.c` (8 tests) checks `boot_vectors_ok()`: a
 linked program passes; erased or zeroed flash fails; the stack pointer must
 be word-aligned and in RAM; and the reset handler must have the Thumb bit

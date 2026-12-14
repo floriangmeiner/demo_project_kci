@@ -823,7 +823,13 @@ good one. Record a clip.
       Tested in stage 2, without the MPU; the application's region 2 is
       tested when the application reads QSPI. See
       [Driver](documentation/peripheral_QSPI.md#driver).
-- [ ] Lay out slot A, slot B and the update metadata in the 16 MB QSPI flash.
+- [x] Lay out slot A, slot B and the update metadata in the 16 MB QSPI flash.
+      Done Dec 14: the addresses are in `mk/layout.mk`, and the metadata is
+      a 20-byte record with a sequence number and CRC, in two copies, in
+      `boot/src/boot_meta.c` with 22 host tests. On the board, the self-test
+      wrote both copies, and read the older one back after damaging the
+      newer. See [The update
+      metadata](documentation/system_memory.md#the-update-metadata).
 - [ ] Extend stage 2: pick the slot to boot, verify the image there, copy it
       into internal flash, and verify the copy. Stage 2's MPU setup makes
       internal flash writable for the copy.

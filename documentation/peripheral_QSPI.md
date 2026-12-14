@@ -261,6 +261,7 @@ uses the last 64 KB sector, at offset `0xFF0000`, which nothing else uses:
 | Program 3,000 bytes from offset 100, across 12 page boundaries | 8.5 ms |
 | Read 4,096 bytes back, memory-mapped | No mismatches |
 | Start the application afterwards | Its `MX_QUADSPI_Init` works as before |
+| Write and read the update metadata, Dec 14 | Both copies written; the older read back after the newer was damaged |
 
 ## Pins
 

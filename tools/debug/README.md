@@ -119,21 +119,26 @@ For example, on Dec 13, 2026, after `make APP_VERSION=2 flash` and then
 
 `make QSPI_TEST=1 flash-boot` builds stage 2 with `stage2/src/qspi_test.c`,
 which runs at every boot, before the signature check. It erases and
-rewrites the last 64 KB sector of the QSPI flash, which nothing else uses,
-then boots as normal. Run `make flash-boot` afterwards to remove it.
+rewrites the last 64 KB sector of the QSPI flash, which nothing else uses.
+Then it writes the update metadata twice, damages the newest copy, checks
+the older one is read instead, and erases both copies, which leaves the
+board with no metadata. Then it boots as normal. Run `make flash-boot`
+afterwards to remove it.
 
-Read its results after the boot with `mem32 <address> 7`, the address from
+Read its results after the boot with `mem32 <address> 9`, the address from
 `arm-none-eabi-nm build/stage2/kepler_demo_stage2.elf | grep qspi_test`:
 
 | Word | Holds |
 | ---- | ----- |
-| 1 | The step reached; 7 means every step passed. See `qspi_test_step_t` in `stage2/inc/qspi_test.h` |
+| 1 | The step reached; 12 (`0000000C`) means every step passed. See `qspi_test_step_t` in `stage2/inc/qspi_test.h` |
 | 2 | The `qspi_result_t` of the step that stopped it; 0 is OK |
 | 3 | READ ID's bytes, first in the low byte: `0018BA20` for the N25Q128A |
 | 4 | Bytes that read back wrong |
 | 5 | The first wrong byte's offset in the sector, or `FFFFFFFF` |
 | 6 | CPU cycles for the 64 KB erase, at 16 MHz |
 | 7 | CPU cycles to program 3,000 bytes |
+| 8 | The `boot_meta_result_t` of the last metadata call; 0 is OK |
+| 9 | The metadata sequence number last read back; 1 after a pass |
 
 The application reuses that RAM, so read it soon after the boot, or stop at
 `boot_jump` as `boot_time.sh` does.

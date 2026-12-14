@@ -4,7 +4,9 @@
  * a normal build.
  *
  * It erases and rewrites the last 64 KB sector of the QSPI flash
- * (QSPI_TEST_SECTOR), which nothing else uses, and leaves its results in
+ * (QSPI_TEST_SECTOR), which nothing else uses. Then it writes and reads
+ * the update metadata (boot_meta.h), damages one copy, and erases both
+ * copies again, so the board is left with no metadata. Its results are in
  * qspi_test_report for the J-Link. See tools/debug/README.md.
  */
 #ifndef QSPI_TEST_H
@@ -23,6 +25,11 @@ typedef enum {
   QSPI_TEST_PROGRAM,
   QSPI_TEST_MAPPED,
   QSPI_TEST_COMPARE,
+  QSPI_TEST_META_CLEAR,    /* erase both copies; then none is valid */
+  QSPI_TEST_META_FIRST,    /* store good = A; read back sequence 1 */
+  QSPI_TEST_META_SECOND,   /* store pending = B; read back sequence 2 */
+  QSPI_TEST_META_DAMAGED,  /* zero the newest copy's CRC; read sequence 1 */
+  QSPI_TEST_META_ERASE,    /* erase both copies again */
   QSPI_TEST_PASSED,
 } qspi_test_step_t;
 
@@ -34,6 +41,8 @@ typedef struct {
   uint32_t first_mismatch; /* offset in the sector, or 0xFFFFFFFF */
   uint32_t erase_cycles;   /* CPU cycles for the 64 KB erase */
   uint32_t program_cycles; /* CPU cycles to program 3,000 bytes */
+  uint32_t meta_result;    /* boot_meta_result_t of the last metadata call */
+  uint32_t meta_sequence;  /* the sequence number last read back */
 } qspi_test_report_t;
 
 /* Runs the test, assuming qspi_init() was called. Leaves the peripheral in

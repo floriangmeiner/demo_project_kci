@@ -138,7 +138,10 @@ QSPI is memory-mapped at `0x90000000` for reading.
 - **Slots:** one holds the last good image and the other receives the next
   update. [system_boot.md](system_boot.md) describes how they're used.
 - **Metadata:** records which slot is active and whether an update is pending.
-  Two copies mean a power cut during a write can't lose both.
+  Two copies mean a power cut during a write can't lose both. See [The update
+  metadata](#the-update-metadata).
+- **Addresses** are set in `mk/layout.mk`, as `QSPI_SLOT_A`, `QSPI_SLOT_B`,
+  `QSPI_META_1` and `QSPI_META_2`, offsets from the start of the flash.
 - **Trust:** QSPI isn't protected, so anyone with the board could rewrite it.
   Images aren't trusted until their signature passes, and a bad metadata value
   can only cause a failed check or a recovery, never unsigned code running.
@@ -158,6 +161,38 @@ for the N25Q128A. See [Flash chip](peripheral_QSPI.md#flash-chip).
   and keep any watchdog from firing during these waits.
 - **Wear:** each sector is rated for at least 100,000 erase cycles, so the
   metadata copies won't wear out in this demo.
+
+### The update metadata
+
+Each copy is a 20-byte record at the start of its 64 KB sector, written by
+`boot/src/boot_meta_flash.c` (since Dec 14, 2026). All fields are
+little-endian:
+
+| Offset | Size | Field | Value |
+| ------ | ---- | ----- | ----- |
+| 0 | 4 | Magic | `KPMD` |
+| 4 | 2 | Format | `1` |
+| 6 | 2 | Size | `20` |
+| 8 | 4 | Sequence | One higher than the newest valid copy at the time of writing |
+| 12 | 1 | Good slot | The last image the application confirmed |
+| 13 | 1 | Pending slot | An image written and waiting for stage 2 to install it |
+| 14 | 1 | Trial slot | An image installed and waiting for the application to confirm it |
+| 15 | 1 | Reserved | `0` |
+| 16 | 4 | CRC-32 | Of bytes 0 to 15, as in zlib |
+
+A slot field is `0` for slot A, `1` for slot B, or `0xFF` for none, which
+is what erased flash reads as.
+
+- **Reading:** both copies are read, and the valid one with the higher
+  sequence number wins. A copy is valid only if its magic, format, size,
+  reserved byte, CRC and slot fields are all right.
+- **Writing:** the copy that isn't the newest valid one is erased, then
+  written with the next sequence number and read back. A power cut during
+  the write leaves the other copy, the previous record, as the newest.
+- **No valid copy,** as on a fresh board, means no slot is in use, and
+  stage 2 boots the image already in internal flash.
+- **Trust:** the metadata only says where to look. Whatever it says, stage 2
+  checks the image's signature and version before running it.
 
 ## Where cryptographic material lives
 

@@ -35,6 +35,15 @@ APP_REGION := 786432
 APP_ORIGIN := 0x08040200
 APP_LENGTH := 785856
 
+# QSPI flash, as offsets from its start; the CPU sees it at 0x90000000.
+# 64 KB sector-aligned, so erasing one area never touches another. See
+# documentation/system_memory.md#qspi-flash-images-a-and-b.
+QSPI_SLOT_A := 0x000000
+QSPI_SLOT_B := 0x100000
+QSPI_SLOT_SIZE := 1048576
+QSPI_META_1 := 0x200000
+QSPI_META_2 := 0x210000
+
 # Offsets from the start of flash, 0x08000000, for SystemInit's
 # VECT_TAB_OFFSET
 STAGE2_VTOR_OFFSET := 0x00020200
@@ -51,4 +60,9 @@ LAYOUT_DEFS := -DSTAGE2_IMAGE=$(STAGE2_IMAGE)u \
                -DAPP_LENGTH=$(APP_LENGTH)u \
                -DCOUNTER_START=$(COUNTER_START)u \
                -DCOUNTER_SIZE=$(COUNTER_SIZE)u \
-               -DCOUNTER_SECTOR=$(COUNTER_SECTOR)u
+               -DCOUNTER_SECTOR=$(COUNTER_SECTOR)u \
+               -DQSPI_SLOT_A=$(QSPI_SLOT_A)u \
+               -DQSPI_SLOT_B=$(QSPI_SLOT_B)u \
+               -DQSPI_SLOT_SIZE=$(QSPI_SLOT_SIZE)u \
+               -DQSPI_META_1=$(QSPI_META_1)u \
+               -DQSPI_META_2=$(QSPI_META_2)u
