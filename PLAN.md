@@ -869,9 +869,14 @@ good one. Record a clip.
       `APP_CONFIRM=0` was rolled back to version 3, and an erased sector 5
       was restored. See [Updates and
       recovery](documentation/system_boot.md#updates-and-recovery).
-- [ ] Pass the booted slot from the bootloader to the application, which then
+- [x] Pass the booted slot from the bootloader to the application, which then
       shows green solid for A and red solid for B. See [Boot state
-      LEDs](documentation/system_boot.md#boot-state-leds).
+      LEDs](documentation/system_boot.md#boot-state-leds). Done Dec 14,
+      without passing anything: the application matches its own header and
+      signature against each slot's, in `boot/src/boot_slot.c` with 8 host
+      tests. Both LEDs on solid means an image in neither slot, such as a
+      development build. On the board: green for slot A, red for slot B,
+      both for a build flashed directly, and red again after a restore.
 - [x] Load test images into the slots with the J-Link until Slice 7. Done
       Dec 14 with `tools/debug/slots.sh`, which also writes and shows the
       metadata. See [`slots.sh`](tools/debug/README.md#slotssh).

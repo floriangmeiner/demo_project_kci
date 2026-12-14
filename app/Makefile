@@ -102,10 +102,11 @@ $(shell mkdir -p $(GEN) && \
 
 APP_C := $(wildcard $(ROOT)/app/src/*.c)
 
-# Shared with the boot stages, for the confirm step (app/src/update_confirm.c):
-# the QSPI driver, the update metadata and the update rules
+# Shared with the boot stages: the QSPI driver, the update metadata and the
+# update rules for the confirm step (app/src/update_confirm.c), and the slot
+# matching for the slot LEDs (app/src/slot_leds.c)
 BOOT_C := $(addprefix $(ROOT)/boot/src/,boot_qspi.c boot_meta.c \
-            boot_meta_flash.c boot_update.c)
+            boot_meta_flash.c boot_update.c boot_slot.c boot_slot_flash.c)
 
 SRCS     := $(CUBE_C) $(APP_C) $(BOOT_C) $(MONO_SRC) $(SEGGER_SRC) $(CUBE_ASM)
 INCLUDES := $(CUBE_INC) -I$(ROOT)/app/inc -I$(ROOT)/boot/inc -I$(GEN) \

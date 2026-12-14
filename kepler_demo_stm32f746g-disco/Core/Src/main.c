@@ -36,6 +36,7 @@
 #include "link.h"       /* UDP link to the ground station */
 #include "canopen_master.h" /* CANopen master for the I/O module */
 #include "update_confirm.h" /* confirms an update after it has run a while */
+#include "slot_leds.h"      /* shows the running image's slot on the LEDs */
 #endif
 /* USER CODE END Includes */
 
@@ -163,11 +164,15 @@ int main(void)
   MX_USART1_UART_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
-  /* Boot state LEDs: green on while the application runs from slot A.
-   * Every image shows slot A until the bootloader passes on the slot
-   * (Slice 6). See documentation/system_boot.md#boot-state-leds. */
+  /* Boot state LEDs: green solid for an image from slot A, red solid for
+   * slot B, both for neither. See documentation/system_boot.md#boot-state-leds.
+   * CubeMX's own build, without our app/ code, shows slot A. */
+#ifdef FW_SYSVIEW
+  slot_leds_show();
+#else
   HAL_GPIO_WritePin(EXT_LD_RD_GPIO_Port, EXT_LD_RD_Pin, GPIO_PIN_RESET);
   HAL_GPIO_WritePin(EXT_LD_GN_GPIO_Port, EXT_LD_GN_Pin, GPIO_PIN_SET);
+#endif
   /* USER CODE END 2 */
 
   /* Init scheduler */

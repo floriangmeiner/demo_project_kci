@@ -261,6 +261,7 @@ link's inputs and outputs are on the CAN module.
 | Bootloader error: no valid image, or a check failed | Flashing | Flashing, opposite to red | Boot stage 1 or boot stage 2 |
 | Application from slot A running | Off | On | Application |
 | Application from slot B running | On | Off | Application |
+| Application flashed straight to internal flash with `make flash`, not installed from a slot, running | On | On | Application |
 
 - **Together means at the same instant.** Both pins are on port I, so the
   bootloader switches them with a single register write.
@@ -269,10 +270,16 @@ link's inputs and outputs are on the CAN module.
   either for `BOOT_HOLD_MS` milliseconds, a bootloader build flag that defaults
   to 0 and must be 0 in release builds, or for as long as the blue button B1 is
   held at reset. A hold only delays the jump: the image is still verified.
-- **The application learns its slot from the bootloader.** Every image is
-  linked for the same internal flash address (see [Slots A and
-  B](#slots-a-and-b)), so only the bootloader knows which slot it copied.
-  Until it passes that on (Slice 6), the application shows slot A.
+- **The application works out its slot itself.** Every image is linked for
+  the same internal flash address (see [Slots A and B](#slots-a-and-b)), so
+  the image doesn't say which slot it came from. Its signature does: it
+  differs for every image. `app/src/slot_leds.c` compares the running
+  image's header and signature with each slot's, using
+  `boot/src/boot_slot.c`, and lights the LED of the slot that matches. That
+  holds after an install, a rollback or a restore, and needs nothing passed
+  from boot stage 2.
+- **Both on solid** means the running image is in neither slot, as after
+  `make flash` of a new build. That's normal while developing.
 - **LD1 stays the heartbeat.** With a slot LED lit solid, LD1 blinking at 1 Hz
   is the only sign the application is still running.
 - **Both off** means the boot stopped before either the bootloader or the
@@ -293,14 +300,21 @@ couldn't.
 - The hold runs after the check: `make BOOT_HOLD_MS=3000 flash-boot` adds
   3 s, and B1 adds as long as it's held. Holding B1 from reset keeps the
   board in boot stage 2 until it's released.
-- The application turns green on and red off in `main()`, right after
-  CubeMX's GPIO setup.
+- The application sets the slot LEDs in `main()`, right after CubeMX's
+  peripheral setup and before the scheduler starts. Finding the slot reads
+  84 bytes from each slot, which takes well under a millisecond.
 
 Checked on the board, first by reading `GPIOI_ODR` with the J-Link: both
 off in boot stage 1, both on together in boot stage 2, green alone in the
 application, and red and green alternating with a tampered application.
 Then with the LEDs wired: both flash, then green stays on, and holding B1
 at reset keeps them flashing until it's let go.
+
+The slot LEDs were checked on Dec 14, 2026, reading `GPIOI_ODR` and the
+application's `slot_leds_slot` with the J-Link: green alone for version 3
+installed from slot A, red alone for version 4 installed from slot B, both
+for a version 4 build flashed straight to internal flash, and red alone
+again after boot stage 2 restored slot B over that build.
 
 Expected results in the boot demos, starting with v1 in slot A:
 

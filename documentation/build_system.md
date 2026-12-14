@@ -317,9 +317,10 @@ flash with `boot/src/boot_flash_hw.c` and checks the copy. The counter code
 writes sector 3 through the same `boot_flash_hw.c`. See [Updates and
 recovery](system_boot.md#updates-and-recovery).
 
-**The application confirms updates** with `app/src/update_confirm.c`, so
-`app/Makefile` also builds four files from `boot/`: the QSPI driver, the
-metadata code and the update rules, with the QSPI addresses from
+**The application confirms updates** with `app/src/update_confirm.c`, and
+shows its slot on the LEDs with `app/src/slot_leds.c`, so `app/Makefile`
+also builds six files from `boot/`: the QSPI driver, the metadata code, the
+update rules and the slot matching, with the addresses from
 `mk/layout.mk`. `make APP_CONFIRM=0` builds an application that never
 confirms, for the recovery test.
 
@@ -638,6 +639,13 @@ needs the next. A small application needs only sector 5 and the whole
 application region sectors 5 to 7. No range in the application region can
 reach the stages or the counter, and empty ranges or ranges past the flash
 are refused.
+
+`tests/unit/test_boot_slot.c` (8 tests) checks how the slot LEDs match
+images: the signature follows the header and the program, an image that
+fills the application region exactly fits and one byte more doesn't, a
+huge program size can't wrap the sum, and erased flash or a wrong magic,
+header format or header size isn't an image. Any changed byte in the
+header fields or the signature makes a different image.
 
 `tests/unit/test_boot_update.c` (21 tests) checks the update rules: a
 pending slot is installed before anything else, an unconfirmed trial rolls
