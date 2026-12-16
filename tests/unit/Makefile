@@ -54,6 +54,13 @@ $(OUT)/test_boot_%: test_boot_%.c $(ROOT)/boot/src/boot_%.c \
 	@mkdir -p $(@D)
 	$(HOST_CC) $(CFLAGS) -I$(ROOT)/boot/inc $(filter %.c,$^) $(LDFLAGS) -o $@
 
+# The fault log, with boot_meta.c for its CRC-32
+$(OUT)/test_fault_log: test_fault_log.c $(ROOT)/app/src/fault_log.c \
+               $(ROOT)/app/inc/fault_log.h $(ROOT)/boot/src/boot_meta.c \
+               $(ROOT)/boot/inc/boot_meta.h $(UNITY)/unity.c Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(CFLAGS) -I$(ROOT)/boot/inc $(filter %.c,$^) $(LDFLAGS) -o $@
+
 # The signed image check, with boot_vectors.c and the real Monocypher
 $(OUT)/test_boot_image: test_boot_image.c $(ROOT)/boot/src/boot_image.c \
                $(ROOT)/boot/inc/boot_image.h $(ROOT)/boot/src/boot_vectors.c \

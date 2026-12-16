@@ -38,6 +38,7 @@
 #include "update_confirm.h" /* confirms an update after it has run a while */
 #include "slot_leds.h"      /* shows the running image's slot on the LEDs */
 #include "build_info.h"     /* the running image's version and build ID */
+#include "fault_log.h"      /* the last fault and the reset reason */
 #endif
 /* USER CODE END Includes */
 
@@ -125,7 +126,11 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+#ifdef FW_SYSVIEW
+  /* First, so the reset flags are read before anything can reset again.
+   * Register writes only: it needs neither the HAL nor the clock setup. */
+  fault_log_init();
+#endif
   /* USER CODE END 1 */
 
   /* MPU Configuration--------------------------------------------------------*/
@@ -559,6 +564,7 @@ void StartDefaultTask(void *argument)
   trace_start();
   LOG("Boot complete: scheduler and network running");
   LOG("Image %s", build_info_text);
+  fault_log_report();
 #endif
 #ifdef FW_SYSVIEW
   /* Does nothing unless built with MPU_TEST=n; then it faults on purpose */

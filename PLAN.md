@@ -776,7 +776,13 @@ slice doesn't need QSPI. See [system_boot.md](documentation/system_boot.md).
 - [ ] Protect boot stage 1 with flash write-protection, the MPU and readout
       protection level 1, and test what each one stops, as a separate manual
       step. **Never use readout protection level 2: it is irreversible.**
-- [ ] Move `fault_record` to RAM that survives reset, and log the reset reason.
+- [x] Move `fault_record` to RAM that survives reset, and log the reset reason.
+      Done Dec 14: a fault log in backup SRAM with a CRC-32, and the reset
+      flags read and cleared first in `main()`, both logged at start-up,
+      in `app/src/fault_log.c` with 12 host tests. On the board, an
+      `MPU_TEST=1` fault was kept across the reset and logged once by the
+      next build. See [Fault log and reset
+      reason](documentation/core_cortexM7.md#fault-log-and-reset-reason).
 - [ ] Add a watchdog, so a crashed or hung application resets on its own.
       Added Dec 14: today the HardFault handler records the fault and then
       loops forever, so a build that crashes before its update confirm

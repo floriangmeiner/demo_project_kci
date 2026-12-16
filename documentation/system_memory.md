@@ -17,7 +17,7 @@ bootloader stages.
 | ATECC608           | 16 slots | I2C           | Device private key, optional counter              |
 | OTP                | 1 KB   | Inside the STM32 | Unused; the version counter in a production build |
 | SRAM               | 320 KB | Inside the STM32 | Stacks, heap, network buffers, session keys       |
-| Backup SRAM        | 4 KB   | Inside the STM32 | Reset reasons and fault log                       |
+| Backup SRAM        | 4 KB   | Inside the STM32 | Fault log                                         |
 | Pi 5 microSD       | Varies | Inside the Pi   | Daemon, ground station private key, device public key |
 
 ## Internal flash
@@ -252,10 +252,14 @@ built. It stores no project data.
 | DTCM        | `0x20000000` | 64 KB  | Stacks and session keys                           |
 | SRAM1       | `0x20010000` | 240 KB | FreeRTOS heap, lwIP, general data                 |
 | SRAM2       | `0x2004C000` | 16 KB  | Ethernet DMA descriptors and buffers              |
-| Backup SRAM | `0x40024000` | 4 KB   | Reset reasons and fault log, kept across resets   |
+| Backup SRAM | `0x40024000` | 4 KB   | Fault log, kept across resets                     |
 
 Backup SRAM avoids wearing out flash with fault logs. Its contents aren't secret
 and shouldn't be trusted without checking them, and secrets never go there.
+Since Dec 14 it holds the fault log, a 36-byte record with a CRC-32 at its
+start; the reset reason is read from `RCC_CSR` at start-up and kept in
+normal RAM. See [Fault log and reset
+reason](core_cortexM7.md#fault-log-and-reset-reason).
 
 This table is the target, and three things don't match it yet:
 

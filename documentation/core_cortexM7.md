@@ -269,8 +269,100 @@ status bits are left set, so they can also be read live.
 To read a fault in Ozone: look at `fault_record` in the watch window, and use
 the call stack to see the code that faulted.
 
-`fault_record` is in normal RAM, so a reset clears it. Slice 4's persistent
-fault log moves it to RAM that survives reset, and adds the reset reason.
+`fault_record` is in normal RAM, so a reset clears it. Our build also
+saves the same registers in the fault log in backup SRAM, which a reset
+keeps; see the next section.
+
+### Fault log and reset reason
+
+Added Dec 14. A fault used to leave its registers only in `fault_record`,
+so once the board reset, nothing said what had gone wrong or why it reset.
+Now the application keeps both, in `app/src/fault_log.c` (plain C, with
+host tests in `tests/unit/test_fault_log.c`) and `app/src/fault_log_hw.c`.
+
+**The fault log** is one record at the start of the 4 KB backup SRAM,
+`0x40024000`. `record_fault` calls `fault_log_record()` in our build, which
+saves the same registers as `fault_record`:
+
+| Word | Address | Field | Holds |
+| ---- | ------- | ----- | ----- |
+| 0 | `0x40024000` | `magic` | `0x544C464B`, `KFLT` |
+| 1 | `0x40024004` | `faults` | Faults saved since the record was set up |
+| 2 | `0x40024008` | `reported` | 1 once the application has logged the last fault |
+| 3 | `0x4002400C` | `source` | 1 for HardFault, 2 for MemManage; 0 before the first fault |
+| 4 | `0x40024010` | `cfsr` | `SCB->CFSR` |
+| 5 | `0x40024014` | `hfsr` | `SCB->HFSR` |
+| 6 | `0x40024018` | `mmfar` | `SCB->MMFAR` |
+| 7 | `0x4002401C` | `bfar` | `SCB->BFAR` |
+| 8 | `0x40024020` | `check` | CRC-32 over words 0 to 7 |
+
+- **Why backup SRAM:** a reset doesn't clear it, and neither boot stage
+  uses it, so nothing overwrites the record before the application reads
+  it. Normal RAM would need a region kept out of all three linker scripts.
+  On this board backup SRAM has no battery behind it, so a power cycle
+  loses the record; the check then fails and the record starts again empty.
+- **Write protection:** backup SRAM is in the backup domain, which is
+  write-protected after reset. The code sets `DBP` in `PWR_CR1` only while it
+  writes the record, so the rest of the time nothing can change it by
+  accident.
+- **Before start-up is done:** `fault_log_record()` turns on the clocks and
+  write access it needs itself, with register writes only, so it works in a
+  fault handler with interrupts off, even before `fault_log_init()` has run.
+- **The MPU** leaves `0x40000000` to `0x5FFFFFFF` to the privileged default
+  map, so the handlers can write there.
+
+**The reset reason** comes from the reset flags in `RCC_CSR`. The flags
+collect until software clears them, so `fault_log_init()`, first in
+`main()`, reads them into `reset_flags`, decodes them into `reset_reason`,
+and clears them with `RMVF`. One reset can set several flags, so the most
+specific one wins:
+
+| Order | Flag | Reason | Seen when |
+| ----- | ---- | ------ | --------- |
+| 1 | `IWDGRSTF` | `independent watchdog` | The watchdog wasn't refreshed in time |
+| 2 | `WWDGRSTF` | `window watchdog` | Not used |
+| 3 | `LPWRRSTF` | `low-power` | Not used |
+| 4 | `SFTRSTF` | `software` | `NVIC_SystemReset()`, or a J-Link reset |
+| 5 | `PORRSTF` | `power-on` | The board was powered up |
+| 6 | `BORRSTF` | `brown-out` | The supply dropped too low |
+| 7 | `PINRSTF` | `reset pin` | The black reset button, B2 |
+
+A watchdog or software reset also pulls the reset pin, and a power-on also
+sets the brown-out flag, which is why the order matters.
+
+**At start-up** the application logs both through SystemView, after "Boot
+complete":
+
+```
+Reset: software, RCC_CSR 0x14000000
+Fault before the reset: MemManage, CFSR 0x00000082 HFSR 0x00000000 MMFAR 0x00000000 BFAR 0x00000000, fault 1
+```
+
+The second line appears only for a fault not logged yet, and is a warning.
+After logging it, the application sets `reported`, so the next reset
+doesn't log it again; the registers stay for the debugger.
+
+**To read them with the J-Link**, without a reset:
+
+```
+mem32 40024000 9
+```
+
+and `reset_flags` and `reset_reason`, with their addresses from
+`arm-none-eabi-nm build/app/kepler_demo_app.elf`. `reset_reason` is a
+`reset_reason_t` in `app/inc/fault_log.h`: 4 is software.
+
+**Tested on Dec 14:**
+
+| Step | Fault log | Reset reason |
+| ---- | --------- | ------------ |
+| `make flash`, the first build with the log | Set up empty: `faults` 0, check valid | `0x1E000000`: software. The power-on and brown-out flags were still set from power-up, as nothing had cleared them before |
+| `make flash MPU_TEST=1`: test 1 reads `0x0` | `faults` 1, MemManage, `CFSR` `0x82`, `MMFAR` `0x0`, `reported` 0 | - |
+| `make flash` again | The same fault, `reported` 1 | `0x14000000`: software, with only this reset's flags |
+
+The fault handlers still loop after saving the record. Resetting the board
+on its own, after a fault or a hang, comes with the watchdog; see the
+[plan](../PLAN.md).
 
 ### Tests
 

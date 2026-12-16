@@ -30,6 +30,11 @@
 #define TRACE_ISR_ENTER() ((void)0)
 #define TRACE_ISR_EXIT()  ((void)0)
 #endif
+/* The fault log in backup SRAM, which survives a reset; only in our build.
+ * See app/inc/fault_log.h. */
+#ifdef FW_SYSVIEW
+#include "fault_log.h"
+#endif
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,8 +52,11 @@ typedef struct
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+/* As in app/inc/fault_log.h, which defines them in our build */
+#ifndef FAULT_SOURCE_HARDFAULT
 #define FAULT_SOURCE_HARDFAULT 1U
 #define FAULT_SOURCE_MEMMANAGE 2U
+#endif
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -58,8 +66,9 @@ typedef struct
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN PV */
-/* Read this in Ozone after a fault. Cleared at every reset for now; Week 2
- * moves it to a region that survives reset. */
+/* Read this in Ozone after a fault, before any reset: it's in normal RAM,
+ * so a reset clears it. Our build also saves the same registers in the
+ * fault log in backup SRAM, which survives the reset. */
 volatile fault_record_t fault_record;
 /* USER CODE END PV */
 
@@ -71,8 +80,9 @@ static void record_fault(uint32_t source);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 /* Capture the fault status registers, then halt if a debugger is attached.
- * Only reads SCB registers, which the MPU never blocks, and writes to RAM.
- * The status bits are left set, so the debugger can also read them live. */
+ * Reads SCB registers, which the MPU never blocks, and writes to RAM and to
+ * backup SRAM, which the MPU leaves to the privileged default map. The
+ * status bits are left set, so the debugger can also read them live. */
 static void record_fault(uint32_t source)
 {
   __disable_irq();
@@ -82,6 +92,9 @@ static void record_fault(uint32_t source)
   fault_record.hfsr   = SCB->HFSR;
   fault_record.mmfar  = SCB->MMFAR;
   fault_record.bfar   = SCB->BFAR;
+#ifdef FW_SYSVIEW
+  fault_log_record(source);
+#endif
 
   /* A breakpoint with no debugger attached would itself fault, so only stop
    * here when one is connected */
