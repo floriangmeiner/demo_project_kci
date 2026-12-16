@@ -11,6 +11,9 @@ references/ebooks/*.pdf
 /tools/debug/.sysview/**
 /tools/debug/kepler_demo.SVPrj
 
+# Ozone's per-user window layout, with absolute paths to your checkout
+*.jdebug.user
+
 
 # Multi-media
 /media/music/**
