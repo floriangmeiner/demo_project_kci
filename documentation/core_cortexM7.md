@@ -352,13 +352,15 @@ and `reset_flags` and `reset_reason`, with their addresses from
 `arm-none-eabi-nm build/app/kepler_demo_app.elf`. `reset_reason` is a
 `reset_reason_t` in `app/inc/fault_log.h`: 4 is software.
 
-**Tested on Dec 14:**
+**Tested on Dec 14 and 15:**
 
 | Step | Fault log | Reset reason |
 | ---- | --------- | ------------ |
 | `make flash`, the first build with the log | Set up empty: `faults` 0, check valid | `0x1E000000`: software. The power-on and brown-out flags were still set from power-up, as nothing had cleared them before |
 | `make flash MPU_TEST=1`: test 1 reads `0x0` | `faults` 1, MemManage, `CFSR` `0x82`, `MMFAR` `0x0`, `reported` 0 | - |
 | `make flash` again | The same fault, `reported` 1 | `0x14000000`: software, with only this reset's flags |
+| The reset button, B2 | Unchanged, check `0x880C0B8C` | `0x04000000`: reset pin |
+| Unplugged for 5 s and plugged in again | Empty again: `faults` 0, check `0x190F2DAD`, as backup SRAM lost power | `0x0E000000`: power-on, with the brown-out and pin flags too |
 
 The fault handlers still loop after saving the record. Resetting the board
 on its own, after a fault or a hang, comes with the watchdog; see the
