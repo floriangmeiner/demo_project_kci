@@ -263,8 +263,9 @@ usage faults, which aren't enabled.
 | `bfar` | `SCB->BFAR` | The address of a bus error, if `BFARVALID` is set in `cfsr` |
 
 If a debugger is attached, it then stops at a breakpoint. Without one, a
-breakpoint would itself fault, so it skips straight to the endless loop. The
-status bits are left set, so they can also be read live.
+breakpoint would itself fault, so since Dec 16 it resets the board instead;
+see [core_independent_watchdog.md](core_independent_watchdog.md#faults-reset-the-board).
+The status bits are left set, so they can also be read live.
 
 To read a fault in Ozone: look at `fault_record` in the watch window, and use
 the call stack to see the code that faulted.
@@ -289,12 +290,18 @@ saves the same registers as `fault_record`:
 | 0 | `0x40024000` | `magic` | `0x544C464B`, `KFLT` |
 | 1 | `0x40024004` | `faults` | Faults saved since the record was set up |
 | 2 | `0x40024008` | `reported` | 1 once the application has logged the last fault |
-| 3 | `0x4002400C` | `source` | 1 for HardFault, 2 for MemManage; 0 before the first fault |
+| 3 | `0x4002400C` | `source` | 1 for HardFault, 2 for MemManage, 3 for a watchdog stop; 0 before the first fault |
 | 4 | `0x40024010` | `cfsr` | `SCB->CFSR` |
 | 5 | `0x40024014` | `hfsr` | `SCB->HFSR` |
 | 6 | `0x40024018` | `mmfar` | `SCB->MMFAR` |
 | 7 | `0x4002401C` | `bfar` | `SCB->BFAR` |
-| 8 | `0x40024020` | `check` | CRC-32 over words 0 to 7 |
+| 8 | `0x40024020` | `late` | Watchdog stops only: the threads that missed their deadline |
+| 9 | `0x40024024` | `check` | CRC-32 over words 0 to 8 |
+
+`late` was added on Dec 16 with the watchdog, which saves its stops here too;
+see [core_independent_watchdog.md](core_independent_watchdog.md#what-a-reset-leaves-behind).
+The record grew from 9 to 10 words, so the first start of a build with it
+finds the old record's check wrong and starts an empty one.
 
 - **Why backup SRAM:** a reset doesn't clear it, and neither boot stage
   uses it, so nothing overwrites the record before the application reads
@@ -345,7 +352,7 @@ doesn't log it again; the registers stay for the debugger.
 **To read them with the J-Link**, without a reset:
 
 ```
-mem32 40024000 9
+mem32 40024000 10
 ```
 
 and `reset_flags` and `reset_reason`, with their addresses from
@@ -362,9 +369,10 @@ and `reset_flags` and `reset_reason`, with their addresses from
 | The reset button, B2 | Unchanged, check `0x880C0B8C` | `0x04000000`: reset pin |
 | Unplugged for 5 s and plugged in again | Empty again: `faults` 0, check `0x190F2DAD`, as backup SRAM lost power | `0x0E000000`: power-on, with the brown-out and pin flags too |
 
-The fault handlers still loop after saving the record. Resetting the board
-on its own, after a fault or a hang, comes with the watchdog; see the
-[plan](../PLAN.md).
+These tests ran while the fault handlers still looped after saving the
+record. Since Dec 16 they reset the board unless a debugger is attached, and
+the watchdog resets it after a hang; see
+[core_independent_watchdog.md](core_independent_watchdog.md).
 
 ### Tests
 

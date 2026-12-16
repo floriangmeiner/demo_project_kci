@@ -235,3 +235,20 @@ the zeros were wrong too.
   session as the metadata, rather than reading the sizes first and the
   images in a second session.
 - **Status:** Won't fix. It's how J-Link Commander works.
+
+## A fault halts instead of resetting after a J-Link flash
+
+- **Seen:** Nov 29, 2026, in the MPU tests; matters since Dec 16
+- **Symptom:** After `make flash`, a fault leaves the board stopped instead
+  of resetting it: LD1 stops blinking, and the watchdog doesn't reset it
+  either.
+- **Cause:** The fault handlers reset the board only when no debugger is
+  attached, and test that with `C_DEBUGEN` in `DHCSR`. The J-Link leaves
+  `C_DEBUGEN` set after flashing, until the next power cycle, so the handler
+  takes its breakpoint, which halts the core. `DBG_IWDG_STOP` then freezes
+  the watchdog while the core is halted.
+- **Workaround:** Power cycle the board after flashing, before testing what
+  happens after a fault. The fault log in backup SRAM is lost with it, which
+  doesn't matter before the test.
+- **Status:** Won't fix. A debugger that's attached should get the fault.
+  See [core_independent_watchdog.md](core_independent_watchdog.md#faults-reset-the-board).

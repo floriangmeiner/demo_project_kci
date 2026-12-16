@@ -167,7 +167,11 @@ for the N25Q128A. See [Flash chip](peripheral_QSPI.md#flash-chip).
   takes about 11 seconds, or 48 at most. Programming takes about 2 seconds, or
   20 at most. Erase before the TFTP transfer starts, as
   [peripheral_ETH.md](peripheral_ETH.md#loading-firmware-images-with-tftp) says,
-  and keep any watchdog from firing during these waits.
+  and keep the watchdog from firing during these waits. Boot stage 2 runs
+  without it. The application's watchdog resets the board if `defaultTask`
+  goes 5 s without checking in, so an erase there must check in between
+  sectors; see
+  [core_independent_watchdog.md](core_independent_watchdog.md).
 - **Wear:** each sector is rated for at least 100,000 erase cycles, so the
   metadata copies won't wear out in this demo.
 
@@ -256,9 +260,10 @@ built. It stores no project data.
 
 Backup SRAM avoids wearing out flash with fault logs. Its contents aren't secret
 and shouldn't be trusted without checking them, and secrets never go there.
-Since Dec 14 it holds the fault log, a 36-byte record with a CRC-32 at its
-start; the reset reason is read from `RCC_CSR` at start-up and kept in
-normal RAM. See [Fault log and reset
+Since Dec 14 it holds the fault log at its start, a record ending in a
+CRC-32: 36 bytes, and 40 since Dec 16, when the watchdog added a word for the
+threads it found late. The reset reason is read from `RCC_CSR` at start-up
+and kept in normal RAM. See [Fault log and reset
 reason](core_cortexM7.md#fault-log-and-reset-reason).
 
 This table is the target, and three things don't match it yet:

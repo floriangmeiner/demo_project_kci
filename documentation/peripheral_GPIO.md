@@ -72,7 +72,7 @@ PI1 ── SB8 ── R59 (510 Ω) ── LD1 (green) ── GND
 | --- | ------- |
 | Blinking at 1 Hz | Running, Ethernet link up |
 | Blinking at 10 Hz | Running, Ethernet link down: the cable is out, or the other end is off |
-| Steady, on or off | `defaultTask` has stopped, for example in a fault handler, a FreeRTOS hook or `Error_Handler` |
+| Steady, on or off | `defaultTask` has stopped, for example in a fault handler, a FreeRTOS hook or `Error_Handler`. Since Dec 16 the board then resets within seconds, unless a debugger is attached; see [core_independent_watchdog.md](core_independent_watchdog.md) |
 
 The 1 Hz blink has run since Nov 26. The 10 Hz blink was added on Dec 3,
 confirmed on the board that day by unplugging the Ethernet cable, and uses

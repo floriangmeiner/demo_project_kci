@@ -787,6 +787,10 @@ slice doesn't need QSPI. See [system_boot.md](documentation/system_boot.md).
       Added Dec 14: today the HardFault handler records the fault and then
       loops forever, so a build that crashes before its update confirm
       waits for a manual reset before boot stage 2 rolls it back.
+      Code written Dec 16, not yet tested on the board: the `IWDG` from
+      CubeMX, started by a supervisor thread, `watchDogTask`, which refreshes
+      it only while four threads check in on time, with 8 host tests. See
+      [core_independent_watchdog.md](documentation/core_independent_watchdog.md).
   - Start the independent watchdog (`IWDG`) in the application, and refresh
     it from a low-priority task only while the other tasks show they're
     alive, so a hung task resets the board too. Either enable it in the
@@ -1104,6 +1108,14 @@ so if it's skipped, say plainly that kernel work is something to grow into.
 When applying, use the posting's title: "Embedded Software Designer".
 
 ## Change log
+
+- **Dec 16, 2026:** The watchdog is the independent watchdog (`IWDG`), set up
+  in CubeMX, with prescaler 64 and reload 999 for about 2 s. "Do Not
+  Generate Function Call" is ticked for `MX_IWDG_Init`, so `main()` doesn't
+  start it before the scheduler; `watchDogTask` starts it once every watched
+  thread has checked in. `watchDogTask` runs at `osPriorityLow`, the lowest
+  level CubeMX offers, shared with `linkTask`. See
+  [core_independent_watchdog.md](documentation/core_independent_watchdog.md).
 
 - **Dec 13, 2026:** Started Slice 6 ahead of Slice 4's boot attack demos and
   flash protection, which stay open for the Dec 18 milestone. The QSPI flash

@@ -11,13 +11,17 @@ module over CAN, and sends that state to the Pi over an encrypted, authenticated
 Ethernet link. The Pi displays the state and can send commands back to set the
 module's outputs.
 
-**Status (Dec 13, 2026):** in progress. The core (encrypted link, link attacks
+**Status (Dec 16, 2026):** in progress. The core (encrypted link, link attacks
 and signed boot) is due Dec 18, 2026, and the full demo Jan 22, 2027. Done so
 far, on the board unless noted:
 
 - **Bring-up:** CubeMX configuration, the MPU with fault reporting, SEGGER
   SystemView tracing, a UART boot line, and Ethernet answering pings in about
   0.5 ms.
+- **Recovery:** a fault log in backup SRAM that survives a reset, and the
+  reset reason logged at start-up. A watchdog with a task supervisor resets
+  the board after a crash or a hang; its code is written and tested on the
+  PC, and its board test is next.
 - **The link:** a hand-written CANopen master reads the Beckhoff module's
   inputs and drives its outputs, and the laptop's ground station shows them and
   sends `set` commands. The link is encrypted and authenticated, with a signed
@@ -28,9 +32,13 @@ far, on the board unless noted:
   and green LEDs show the boot state. The counter is kept in erasable flash on
   purpose, because this is a demo; see the [threat
   model](documentation/system_threat_model.md#10-version-counter).
+- **A/B update slots:** two image slots in the QSPI flash with update
+  metadata. Boot stage 2 installs the chosen slot, and a new application
+  must confirm itself, or the next reset rolls it back. Image versions and
+  build IDs come from Git tags.
 
 Still to come: the boot attack demos as tests, flash protection, the A/B
-update slots, updates over TFTP, the ATECC608B device identity and the Pi as
+recovery demo, updates over TFTP, the ATECC608B device identity and the Pi as
 the ground station. See [PLAN.md](PLAN.md) for the schedule and
 [TODO.md](TODO.md) for open questions.
 
@@ -51,6 +59,7 @@ the ground station. See [PLAN.md](PLAN.md) for the schedule and
 | [System connections](documentation/system_connections.md)                     | Every `.ioc` pin traced from the MCU outward, net by net  |
 | [Cortex-M7](documentation/core_cortexM7.md)                                 | Instruction cache, core interface settings and the MPU    |
 | [Oscillators](documentation/core_oscillators.md)                            | Crystals vs. crystal oscillators, clock sources and HSE setup |
+| [Independent watchdog](documentation/core_independent_watchdog.md)          | The watchdog, the task supervisor and what's watched      |
 | [NVIC](documentation/core_NVIC.md)                                          | Interrupt priorities and the FreeRTOS limit               |
 | [FreeRTOS middleware](documentation/middleware_RTOS.md)                     | Threads, stack sizes, priorities and thread rules         |
 | [lwIP middleware](documentation/middleware_LWIP.md)                         | lwIP threads, key settings and the CubeMX stack-size unit problem |

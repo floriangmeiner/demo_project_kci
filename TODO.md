@@ -362,6 +362,8 @@ The remaining checks are under [Check on hardware](#check-on-hardware).
       Heap measured Nov 27 with SystemView: 10,952 bytes free, and the lowest
       it has been is also 10,952, steady over 160 s. Measure again once the
       link and CANopen code run. Thread stacks are still to measure.
+      Measure `watchDogTask`'s 256-word stack and the heap again too: it was
+      added on Dec 16, and its stack comes from the heap.
 
 ## Licenses
 

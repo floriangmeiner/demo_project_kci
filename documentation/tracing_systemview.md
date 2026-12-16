@@ -187,6 +187,15 @@ the part of the firmware it comes from.
 | Message | Level | When |
 | ------- | ----- | ---- |
 | `Boot complete: scheduler and network running` | Message | Once, from `defaultTask` |
+| `Image 0.0.1 c203e01` | Message | Once: the running image's version and build ID |
+| `Reset: <reason>, RCC_CSR 0xNNNNNNNN` | Message | Once: why the board last reset; see [Fault log and reset reason](core_cortexM7.md#fault-log-and-reset-reason) |
+| `Fault before the reset: <source>, CFSR ...` | Warning | Once, after a reset that followed a fault not logged yet |
+| `Watchdog stop before the reset, fault N`, then `Watchdog: <thread> was late` | Warning | Once, after a watchdog reset; one line per late thread |
+| `Update confirm: result N, good slot N` | Message | Once, 5 s after start-up, from the update confirm step |
+| `Watchdog: started, every thread checked in` | Message | Once, when `watchDogTask` starts the watchdog; see [core_independent_watchdog.md](core_independent_watchdog.md) |
+| `Watchdog: started, not every thread has checked in` | Warning | Instead of the line above, if a thread hasn't checked in 30 s after start-up |
+| `Watchdog: <thread> missed its N ms deadline` | Error | A watched thread is late; one line per thread |
+| `Watchdog: no more refreshes, reset follows` | Error | After the lines above; the watchdog resets the board within about 2 s |
 | `Status: up N s, free heap N bytes, lowest N bytes` | Message | Every 10 s, from `trace.c` |
 | `Stack: <task> lowest free N words` | Message | Every 60 s, one line per task, from `trace.c`: the least free stack the task has had since boot |
 | `CANopen: master started, node 4, cycle 20 ms` | Message | Once, when `canOpenTask` starts |

@@ -64,7 +64,7 @@ real crystal, nothing would drive the crystal, so the clock wouldn't start.
 | HSI    | 16 MHz     | Inside the STM32       | RC oscillator      | Default clock after reset | Not used after startup; replaced by HSE |
 | HSE    | 25 MHz     | X2, on the board       | Crystal oscillator | Main clock              | Used, in bypass mode |
 | LSE    | 32.768 kHz | X3, on the board       | Crystal            | Real-time clock         | Set to crystal mode, but not used, so not started |
-| LSI    | 32 kHz     | Inside the STM32       | RC oscillator      | Low-power timing, such as a watchdog | Not set up |
+| LSI    | 32 kHz     | Inside the STM32       | RC oscillator      | Low-power timing, such as a watchdog | Clocks the independent watchdog, since Dec 16; see [core_independent_watchdog.md](core_independent_watchdog.md) |
 | -      | 24 MHz     | X1, on the board       | Crystal oscillator | USB HS PHY and camera module, not the STM32's clocks | Not used |
 
 ## X2: the 25 MHz oscillator

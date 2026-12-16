@@ -202,11 +202,11 @@ boot with nothing on trial it only reads the metadata, so the QSPI flash
 isn't erased at every boot. Any reset before the confirm rolls the update
 back.
 
-There's no watchdog yet, so a build that crashes or hangs doesn't reset by
-itself: the HardFault handler records the fault and loops. Until the
-watchdog item in Slice 4 is done, it takes a reset or power cycle to roll
-such a build back. See
-[PLAN.md](../PLAN.md#slice-4-week-of-dec-14-signed-boot).
+Since Dec 16, a build that crashes or hangs resets by itself: the fault
+handlers reset the board after saving the fault, and the independent
+watchdog resets it after a hang. The rollback then follows with no button
+press. This hasn't been tested on the board yet. See
+[core_independent_watchdog.md](core_independent_watchdog.md).
 
 The version counter isn't raised while a slot is on trial, so the previous
 image can still be restored. After the confirm, the next boot raises it to

@@ -1,0 +1,233 @@
+# Core: independent watchdog
+
+How the application uses the independent watchdog (`IWDG`) to reset the board
+when it crashes or hangs, and the task supervisor that decides when to
+refresh it.
+
+> **Status, Dec 16:** the code is written and builds, and the host tests
+> pass. It hasn't run on the board yet; see [Tests](#tests).
+
+## Why
+
+Before the watchdog, a crash ended in a fault handler's endless loop and a
+hang just stopped, so the board stayed down until someone pressed reset. For
+an update on trial that also meant no rollback: boot stage 2 rolls an
+unconfirmed update back only on the next reset. With the watchdog, a crash
+or a hang resets the board on its own, and the rollback follows.
+
+## The watchdog
+
+The `IWDG` is a 12-bit down-counter clocked by the LSI, the STM32's internal
+32 kHz RC oscillator. Once started, nothing but a reset stops it. Software
+must reload it, called a refresh, before it reaches zero, or it resets the
+chip and sets `IWDGRSTF` in `RCC_CSR`.
+
+It's off after every reset, so both boot stages run without it. That only
+holds while the `IWDG_SW` option byte stays at its default, software mode. In
+hardware mode the watchdog would run from reset, and an install in boot stage
+2 takes several seconds. Leave it alone.
+
+### CubeMX settings
+
+Set on Dec 16. CubeMX location: Pinout & Configuration > System Core > IWDG,
+Activated.
+
+| Parameter | Value | Why |
+| --------- | ----- | --- |
+| IWDG counter clock prescaler | 64 | The LSI ÷ 64 gives a 2 ms tick at 32 kHz |
+| IWDG window value | 4095 | 4095 turns the window off, so a refresh is allowed at any time |
+| IWDG down-counter reload value | 999 | 1000 ticks, about 2 s |
+
+Project Manager > Advanced Settings: **Do Not Generate Function Call** is
+ticked for `MX_IWDG_Init`. `HAL_IWDG_Init()` starts the watchdog, so
+`main()` mustn't call it before the scheduler and the network are up.
+CubeMX still generates the function, and `watchDogTask` calls it; see
+[Start-up](#start-up).
+
+CubeMX also turns the LSI on in `SystemClock_Config()`. The watchdog would
+start it anyway.
+
+### Timeout
+
+The timeout is 4 × 2^prescaler setting × (reload + 1) ÷ f(LSI), which comes
+to 64 × 1000 ÷ f(LSI). The LSI isn't trimmed, and the datasheet allows 17 to
+47 kHz:
+
+| LSI | Timeout |
+| --- | ------- |
+| 47 kHz, the fastest | 1.36 s |
+| 32 kHz, typical | 2.0 s |
+| 17 kHz, the slowest | 3.76 s |
+
+The supervisor refreshes every 500 ms, so even the fastest LSI leaves more
+than 800 ms to spare.
+
+## The task supervisor
+
+A watchdog only knows whether someone refreshed it in time. If any thread
+refreshed it, a hang in another thread would go unnoticed, so one thread,
+`watchDogTask`, refreshes it, and only while every watched thread shows it's
+alive.
+
+Each watched thread calls `watchdog_checkin()` on every pass of its loop,
+which records the kernel tick. Every 500 ms (`WATCHDOG_PERIOD_MS`),
+`watchDogTask` checks each thread's last check-in against its deadline. If
+all are on time, it refreshes the watchdog. If one is late, it logs which,
+saves it in the fault log, and stops refreshing for good, so the watchdog
+resets the board within about 2 s.
+
+```text
+defaultTask ----checkin----+
+canOpenTask ----checkin----+
+linkTask -------checkin----+--> watchDogTask --refresh--> IWDG --reset--> chip
+tcpip_thread ---checkin----+    every 500 ms,
+   (callback posted by          only if all on time
+    watchDogTask)
+```
+
+### What's watched
+
+| Thread | Loops every | Deadline | Why it matters |
+| ------ | ----------- | -------- | -------------- |
+| `defaultTask` | 50 ms | 5 s | Confirms updates. The deadline covers the update confirm's 64 KB QSPI sector erase, which can take up to about 3 s |
+| `canOpenTask` | 20 ms (`CANOPEN_CYCLE_MS`) | 1 s | Drives the I/O module's outputs and reads its inputs |
+| `linkTask` | at most 20 ms, the `select()` wait | 2 s | The ground station's only way in |
+| `tcpip_thread` | Not ours: it waits for messages | 2 s | lwIP's core thread, which the link needs |
+
+The deadlines are in `app/src/watchdog.c`. The worst case from a hang to a
+reset is the deadline, plus up to one 500 ms round, plus the watchdog's
+timeout: about 7.5 s for `defaultTask`, 3.5 s for `canOpenTask`.
+
+**`tcpip_thread`** runs lwIP's loop, not ours, so `watchDogTask` posts it a
+small callback each round with `tcpip_try_callback()`, and the callback
+checks in. A callback that runs proves the thread is taking messages.
+`tcpip_try_callback()` doesn't block: if lwIP's message box is full, that
+round's check-in is just missed, and two rounds fit in the deadline. The
+callbacks start once `defaultTask` has checked in, because it creates the
+thread in `MX_LWIP_Init()` first.
+
+**Waits that aren't hangs** check in too. `linkTask` checks in while it waits
+for lwIP to come up and while it retries opening its socket. `canOpenTask`
+checks in every 100 ms if CAN1 failed to start, as a reset wouldn't fix that.
+
+**Not watched:**
+
+- **The Ethernet receive thread** (`EthIf`): it waits as long as no frames
+  arrive, so a missing check-in wouldn't mean a hang. A hang there shows as
+  the link losing the ground station, which `linkTask` reports.
+- **lwIP's link thread** (`EthLink`): it only polls the PHY's link state.
+- **FreeRTOS's idle and timer tasks:** `watchDogTask` running at all shows
+  the scheduler works.
+
+### Priority
+
+`watchDogTask` runs at `osPriorityLow`, set in the `.ioc`. CubeMX's list
+starts there, so it shares the level with `linkTask`, below every other
+application thread. A thread that hogs the CPU at a higher priority starves
+`watchDogTask` as well, so no refresh comes and the watchdog resets the
+board. If `linkTask` itself loops without blocking, time slicing still gives
+`watchDogTask` its turns, and `linkTask`'s missing check-in stops the
+refreshes.
+
+Its stack is 256 words, 1 KB, from the FreeRTOS heap. The last measured free
+heap was 10,664 bytes, so about 9.5 KB should be left; check the `Status`
+line in SystemView.
+
+### Start-up
+
+`watchDogTask` doesn't start the watchdog straight away. It waits until every
+watched thread has checked in once, so lwIP's start-up, the link's crypto
+check and the ATECC608 probe can't trip it. Then it:
+
+1. sets `DBG_IWDG_STOP` in `DBGMCU_APB1_FZ`, with
+   `__HAL_DBGMCU_FREEZE_IWDG()`, so the watchdog stops counting while the
+   core is halted;
+2. calls `MX_IWDG_Init()`, which starts the watchdog;
+3. runs the supervisor loop, which never returns.
+
+It logs `Watchdog: started, every thread checked in`. If a thread still
+hasn't checked in after 30 s (`WATCHDOG_START_MS`), it starts the watchdog
+anyway and logs a warning, and the first round then stops the refreshes. A
+thread that hangs during start-up therefore still resets the board, just
+later.
+
+A hang before the scheduler starts isn't covered: nothing has started the
+watchdog yet. It would also keep the update confirm from running, so the
+next reset still rolls an update back.
+
+### Builds
+
+| Build | Watchdog |
+| ----- | -------- |
+| Normal, `make` | On |
+| Release, `FW_SYSVIEW=0` | On. The app code only checks that `FW_SYSVIEW` is defined |
+| `MPU_TEST=n` | On. The fault handler resets the board, see below |
+| `CAN_SMOKE=1` | Off. The smoke test takes over `canOpenTask`, which then never checks in |
+| CubeMX's own build | Off. It has no check-ins |
+
+## Faults reset the board
+
+The fault handlers in `stm32f7xx_it.c` used to loop after saving the fault.
+Now `record_fault()` resets the board with `NVIC_SystemReset()`, unless a
+debugger is attached (`C_DEBUGEN` set in `DHCSR`). With a debugger it stops
+at a breakpoint as before; if the debugger resumes, the handler's loop runs
+until the watchdog resets the board.
+
+**After flashing with the J-Link,** `C_DEBUGEN` stays set until the next power
+cycle (see [core_cortexM7.md](core_cortexM7.md#tests)). Until then a fault
+halts at the breakpoint instead of resetting, and with `DBG_IWDG_STOP` set,
+the watchdog waits too. To test the reset without a debugger, power cycle the
+board after flashing.
+
+## What a reset leaves behind
+
+The fault log in backup SRAM, from
+[core_cortexM7.md](core_cortexM7.md#fault-log-and-reset-reason), records
+watchdog stops too. When the supervisor stops refreshing, it saves a record
+with source 3, `watchdog`, and the late threads in `late`, one bit per thread
+(`1 << watchdog_id_t`: 0 `defaultTask`, 1 `canOpenTask`, 2 `linkTask`, 3
+`tcpip_thread`). The fault registers in that record are zero.
+
+At the next start-up the application logs:
+
+```
+Reset: independent watchdog, RCC_CSR 0x24000000
+Watchdog stop before the reset, fault 1
+Watchdog: canOpenTask was late
+```
+
+| Reset reason | Fault log | What happened |
+| ------------ | --------- | ------------- |
+| `independent watchdog` | A new `watchdog` record | A watched thread missed its deadline |
+| `independent watchdog` | Nothing new | `watchDogTask` itself didn't run: starved by a higher-priority thread, or the system stopped, for example in `Error_Handler()` or a FreeRTOS hook |
+| `software` | A new `HardFault` or `MemManage` record | A fault, reset by the handler |
+
+## Files
+
+| File | What |
+| ---- | ---- |
+| `app/inc/watchdog.h` | The watched threads, the period and the API |
+| `app/src/watchdog.c` | The deadlines and the late check, plain C |
+| `app/src/watchdog_hw.c` | The check-ins, the `tcpip_thread` callback and the supervisor loop |
+| `tests/unit/test_watchdog.c` | Host tests for the deadlines, tick wrap-around included |
+| `Core/Src/main.c` | `StartWatchDogTask` and `defaultTask`'s check-in, in `USER CODE` blocks |
+| `Core/Src/stm32f7xx_it.c` | The reset in `record_fault()`, in a `USER CODE` block |
+
+## Tests
+
+Not run on the board yet. The plan:
+
+1. **Normal boot:** SystemView shows `Watchdog: started` within a few seconds
+   of `Boot complete`, the board keeps running, and the `Status` line shows
+   the free heap.
+2. **Debugging:** halt the core in Ozone for more than 4 s, then resume. The
+   board doesn't reset.
+3. **A fault without a debugger:** flash `MPU_TEST=1`, power cycle, and the
+   board resets after each fault; the fault log counts them. Flash a normal
+   build afterwards.
+4. **A hang:** stop one thread's check-ins, which needs a test build that
+   hangs a thread on purpose. The reset reason reads `independent watchdog`
+   and the fault log names the thread.
+5. **Rollback:** load a faulting build through a slot and let boot stage 2
+   roll it back with no button press, the crash half of the A/B recovery
+   demo.

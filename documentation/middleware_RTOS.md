@@ -5,7 +5,8 @@ How FreeRTOS threads are organized on the STM32F746G-DISCO.
 Application thread names and values are from the CubeMX project
 (`kepler_demo_stm32f746g-disco.ioc`), and the generated code matches them. All
 eight threads run on the board (SystemView, Nov 27), and the free heap was
-measured then. Stack use was measured on Dec 3; see [Measuring
+measured then. `watchDogTask`, the ninth, was added on Dec 16 and hasn't run
+on the board yet. Stack use was measured on Dec 3; see [Measuring
 stacks](#measuring-stacks). The stack overflow and malloc-failed hooks haven't
 been triggered.
 
@@ -93,6 +94,7 @@ These are defined in the `.ioc`. One word is 4 bytes.
 | `defaultTask` | `StartDefaultTask` | 24 (`osPriorityNormal`) | 1024          | 4096          |
 | `canOpenTask` | `StartCanOpenTask` | 16 (`osPriorityBelowNormal`) | 512      | 2048          |
 | `linkTask`    | `StartLinkTask`    | 8 (`osPriorityLow`)     | 2048          | 8192          |
+| `watchDogTask` | `StartWatchDogTask` | 8 (`osPriorityLow`)    | 256           | 1024          |
 
 What each one does:
 
@@ -112,6 +114,9 @@ What each one does:
   carries out commands, as in [link_protocol.md](link_protocol.md). From
   Slice 3 it also owns the session keys, runs the handshake, encrypts
   telemetry and decrypts commands.
+- **`watchDogTask`:** added Dec 16. Refreshes the independent watchdog every
+  500 ms, only while the other threads check in on time. See
+  [core_independent_watchdog.md](core_independent_watchdog.md).
 
 Why these stack sizes:
 
@@ -256,10 +261,13 @@ reporting](core_cortexM7.md#memmanage-fault-reporting).
 the hook. For an overflow, read `overflowed_task` for the thread's name. For a
 full heap, the call stack shows which allocation failed.
 
-**Later:** halting suits development, but a flight build can't wait for someone
-to press reset. These hooks, and the fault handlers, should then save the cause
-somewhere that survives reset and reset the board, to fit the reset log planned
-in Slice 4.
+**Without a debugger:** halting suits development, but a flight build can't
+wait for someone to press reset. Since Dec 16 the fault handlers save the
+fault in the fault log and reset the board themselves. These hooks still
+loop, with interrupts off, so `watchDogTask` stops running and the
+independent watchdog resets the board within about 2 s. The reset reason then
+reads `independent watchdog` with no new fault log record. See
+[core_independent_watchdog.md](core_independent_watchdog.md#what-a-reset-leaves-behind).
 
 ## Measuring stacks
 
@@ -349,3 +357,4 @@ Application threads in the `.ioc`:
 | `defaultTask` | 24     | `osPriorityNormal`      |
 | `canOpenTask` | 16     | `osPriorityBelowNormal` |
 | `linkTask`    | 8      | `osPriorityLow`         |
+| `watchDogTask` | 8     | `osPriorityLow`         |
