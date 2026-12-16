@@ -28,6 +28,9 @@
  * FAULT_SOURCE_* values. */
 #define FAULT_SOURCE_HARDFAULT 1u
 #define FAULT_SOURCE_MEMMANAGE 2u
+/* Not a CPU fault: the watchdog supervisor saw a thread miss its deadline,
+ * and stopped refreshing the watchdog. See watchdog.h. */
+#define FAULT_SOURCE_WATCHDOG  3u
 
 /* The record in backup SRAM. Word-sized fields, so the debugger can read it
  * with mem32. check is a CRC-32 over every field before it, so a record
@@ -41,6 +44,7 @@ typedef struct {
   uint32_t hfsr;      /* HardFault Status Register */
   uint32_t mmfar;     /* MemManage Fault Address, if CFSR MMARVALID */
   uint32_t bfar;      /* BusFault Address, if CFSR BFARVALID */
+  uint32_t late;      /* watchdog only: the late threads, 1 << watchdog_id_t */
   uint32_t check;
 } fault_log_t;
 
@@ -90,6 +94,10 @@ void fault_log_clear(fault_log_t *log);
 void fault_log_save(fault_log_t *log, uint32_t source,
                     const fault_regs_t *regs);
 
+/* Saves a watchdog supervisor stop: counts it like a fault, with the late
+ * threads instead of the fault registers, which it leaves zero */
+void fault_log_save_watchdog(fault_log_t *log, uint32_t late);
+
 /* True if log holds a fault the application hasn't logged yet */
 bool fault_log_unreported(const fault_log_t *log);
 
@@ -100,12 +108,12 @@ reset_reason_t reset_reason_from_flags(uint32_t csr);
 /* "independent watchdog", "power-on", ... */
 const char *reset_reason_name(reset_reason_t reason);
 
-/* "HardFault", "MemManage", or "unknown" */
+/* "HardFault", "MemManage", "watchdog", or "unknown" */
 const char *fault_source_name(uint32_t source);
 
 /* --- On the board (fault_log_hw.c) --- */
 
-/* The record in backup SRAM, for the debugger too: mem32 40024000 9 */
+/* The record in backup SRAM, for the debugger too: mem32 40024000 A */
 extern fault_log_t *const fault_log;
 
 /* RCC_CSR as it was at start-up, before the flags were cleared, and the
@@ -126,6 +134,9 @@ void fault_log_init(void);
  * turning on the clocks and the backup domain write access it needs.
  */
 void fault_log_record(uint32_t source);
+
+/* Saves a watchdog supervisor stop, with the late threads. From a thread. */
+void fault_log_record_watchdog(uint32_t late);
 
 /*
  * Logs the reset reason, and the fault saved before the reset if it hasn't

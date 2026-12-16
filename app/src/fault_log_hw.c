@@ -11,6 +11,7 @@
 
 #include "main.h"   /* CMSIS: RCC, PWR, SCB, BKPSRAM_BASE */
 #include "log.h"
+#include "watchdog.h"
 
 _Static_assert(RESET_FLAG_BOR == RCC_CSR_BORRSTF, "BORRSTF");
 _Static_assert(RESET_FLAG_PIN == RCC_CSR_PINRSTF, "PINRSTF");
@@ -74,6 +75,14 @@ void fault_log_record(uint32_t source)
   backup_write(false);
 }
 
+void fault_log_record_watchdog(uint32_t late)
+{
+  backup_sram_on();
+  backup_write(true);
+  fault_log_save_watchdog(fault_log, late);
+  backup_write(false);
+}
+
 void fault_log_report(void)
 {
   LOG("Reset: %s, RCC_CSR 0x%08x", reset_reason_name(reset_reason),
@@ -81,12 +90,22 @@ void fault_log_report(void)
   if (!fault_log_unreported(fault_log)) {
     return;
   }
-  LOG_WARN("Fault before the reset: %s, CFSR 0x%08x HFSR 0x%08x "
-           "MMFAR 0x%08x BFAR 0x%08x, fault %u",
-           fault_source_name(fault_log->source),
-           (unsigned)fault_log->cfsr, (unsigned)fault_log->hfsr,
-           (unsigned)fault_log->mmfar, (unsigned)fault_log->bfar,
-           (unsigned)fault_log->faults);
+  if (fault_log->source == FAULT_SOURCE_WATCHDOG) {
+    LOG_WARN("Watchdog stop before the reset, fault %u",
+             (unsigned)fault_log->faults);
+    for (unsigned i = 0u; i < WATCHDOG_COUNT; i++) {
+      if ((fault_log->late & (1u << i)) != 0u) {
+        LOG_WARN("Watchdog: %s was late", watchdog_name((watchdog_id_t)i));
+      }
+    }
+  } else {
+    LOG_WARN("Fault before the reset: %s, CFSR 0x%08x HFSR 0x%08x "
+             "MMFAR 0x%08x BFAR 0x%08x, fault %u",
+             fault_source_name(fault_log->source),
+             (unsigned)fault_log->cfsr, (unsigned)fault_log->hfsr,
+             (unsigned)fault_log->mmfar, (unsigned)fault_log->bfar,
+             (unsigned)fault_log->faults);
+  }
   backup_write(true);
   fault_log_mark_reported(fault_log);
   backup_write(false);

@@ -10,6 +10,7 @@
 #include "io_state.h"
 #include "link_packet.h"   /* PKT_IO_ALL */
 #include "log.h"
+#include "watchdog.h"
 
 /* CANopen identifiers (CiA 301 predefined connection set) */
 #define COB_NMT          0x000u
@@ -81,8 +82,11 @@ void canopen_master_run(CAN_HandleTypeDef *hcan)
   can = hcan;
   if (!start_can()) {
     LOG_ERROR("CANopen: CAN1 failed to start");
+    /* Not a hang: keep checking in, so the watchdog doesn't reset the
+     * board over a fault a reset wouldn't fix */
     for (;;) {
-      osDelay(1000);
+      watchdog_checkin(WATCHDOG_CANOPEN);
+      osDelay(100);
     }
   }
   LOG("CANopen: master started, node %u, cycle %u ms", CANOPEN_NODE_ID,
@@ -100,6 +104,7 @@ void canopen_master_run(CAN_HandleTypeDef *hcan)
   for (;;) {
     wake += CANOPEN_CYCLE_MS;
     (void)osDelayUntil(wake);
+    watchdog_checkin(WATCHDOG_CANOPEN);
     uint32_t now = osKernelGetTickCount();
 
     /* Frames that arrived since the last cycle */

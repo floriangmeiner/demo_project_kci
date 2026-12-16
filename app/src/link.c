@@ -27,6 +27,7 @@
 #include "lwip/netif.h"
 #include "lwip/sockets.h"
 #include "log.h"
+#include "watchdog.h"
 #include "monocypher.h"
 #include "rng.h"
 
@@ -86,6 +87,7 @@ static bool gs_present;
 static void wait_for_lwip(void)
 {
   while (!netif_is_up(&gnetif)) {
+    watchdog_checkin(WATCHDOG_LINK);
     osDelay(NET_WAIT_MS);
   }
 }
@@ -109,6 +111,7 @@ static void open_socket(void)
     } else {
       LOG_ERROR("Link: no socket");
     }
+    watchdog_checkin(WATCHDOG_LINK);
     osDelay(RETRY_MS);
   }
 }
@@ -415,6 +418,7 @@ void link_run(void)
   next_status = osKernelGetTickCount();
 
   for (;;) {
+    watchdog_checkin(WATCHDOG_LINK);
     /* The tick is 1 ms, so ticks and milliseconds are the same */
     uint32_t now = osKernelGetTickCount();
     int32_t until_status = (int32_t)(next_status - now);

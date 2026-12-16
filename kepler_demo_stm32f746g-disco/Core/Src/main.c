@@ -39,6 +39,7 @@
 #include "slot_leds.h"      /* shows the running image's slot on the LEDs */
 #include "build_info.h"     /* the running image's version and build ID */
 #include "fault_log.h"      /* the last fault and the reset reason */
+#include "watchdog.h"       /* the task supervisor for the watchdog */
 #endif
 /* USER CODE END Includes */
 
@@ -61,6 +62,8 @@
 CAN_HandleTypeDef hcan1;
 
 I2C_HandleTypeDef hi2c1;
+
+IWDG_HandleTypeDef hiwdg;
 
 QSPI_HandleTypeDef hqspi;
 
@@ -91,6 +94,13 @@ const osThreadAttr_t linkTask_attributes = {
   .stack_size = 2048 * 4,
   .priority = (osPriority_t) osPriorityLow,
 };
+/* Definitions for watchDogTask */
+osThreadId_t watchDogTaskHandle;
+const osThreadAttr_t watchDogTask_attributes = {
+  .name = "watchDogTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityLow,
+};
 /* USER CODE BEGIN PV */
 
 /* USER CODE END PV */
@@ -105,9 +115,11 @@ static void MX_QUADSPI_Init(void);
 static void MX_RNG_Init(void);
 static void MX_USART1_UART_Init(void);
 static void MX_I2C1_Init(void);
+static void MX_IWDG_Init(void);
 void StartDefaultTask(void *argument);
 void StartCanOpenTask(void *argument);
 void StartLinkTask(void *argument);
+void StartWatchDogTask(void *argument);
 
 /* USER CODE BEGIN PFP */
 
@@ -211,6 +223,9 @@ int main(void)
   /* creation of linkTask */
   linkTaskHandle = osThreadNew(StartLinkTask, NULL, &linkTask_attributes);
 
+  /* creation of watchDogTask */
+  watchDogTaskHandle = osThreadNew(StartWatchDogTask, NULL, &watchDogTask_attributes);
+
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
@@ -256,8 +271,9 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_LSI|RCC_OSCILLATORTYPE_HSE;
   RCC_OscInitStruct.HSEState = RCC_HSE_BYPASS;
+  RCC_OscInitStruct.LSIState = RCC_LSI_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
   RCC_OscInitStruct.PLL.PLLM = 25;
@@ -373,6 +389,35 @@ static void MX_I2C1_Init(void)
   /* USER CODE BEGIN I2C1_Init 2 */
 
   /* USER CODE END I2C1_Init 2 */
+
+}
+
+/**
+  * @brief IWDG Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_IWDG_Init(void)
+{
+
+  /* USER CODE BEGIN IWDG_Init 0 */
+
+  /* USER CODE END IWDG_Init 0 */
+
+  /* USER CODE BEGIN IWDG_Init 1 */
+
+  /* USER CODE END IWDG_Init 1 */
+  hiwdg.Instance = IWDG;
+  hiwdg.Init.Prescaler = IWDG_PRESCALER_64;
+  hiwdg.Init.Window = 4095;
+  hiwdg.Init.Reload = 999;
+  if (HAL_IWDG_Init(&hiwdg) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN IWDG_Init 2 */
+
+  /* USER CODE END IWDG_Init 2 */
 
 }
 
@@ -535,6 +580,13 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+#if defined(FW_SYSVIEW) && !CAN_SMOKE
+/* For watchdog_run(): hiwdg is CubeMX's, set up in MX_IWDG_Init() */
+static void watchdog_refresh(void)
+{
+  (void)HAL_IWDG_Refresh(&hiwdg);
+}
+#endif
 
 /* USER CODE END 4 */
 
@@ -608,6 +660,9 @@ void StartDefaultTask(void *argument)
 #endif
     }
 #endif
+#ifdef FW_SYSVIEW
+    watchdog_checkin(WATCHDOG_DEFAULT);
+#endif
     pass++;
     osDelay(50);
   }
@@ -665,6 +720,39 @@ void StartLinkTask(void *argument)
     osDelay(1);
   }
   /* USER CODE END StartLinkTask */
+}
+
+/* USER CODE BEGIN Header_StartWatchDogTask */
+/**
+* @brief Function implementing the watchDogTask thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_StartWatchDogTask */
+void StartWatchDogTask(void *argument)
+{
+  /* USER CODE BEGIN StartWatchDogTask */
+  /* The task supervisor: starts the independent watchdog once every watched
+   * thread has checked in, then refreshes it only while they keep checking
+   * in on time. See app/inc/watchdog.h and
+   * documentation/core_independent_watchdog.md. Left out of CubeMX's own
+   * build, which has no check-ins, and of the CAN smoke test, which takes
+   * over canOpenTask. */
+#if defined(FW_SYSVIEW) && !CAN_SMOKE
+  watchdog_wait_for_tasks();
+  /* Freeze the watchdog while the core is halted, so a debugger can stop
+   * at a breakpoint without the board resetting */
+  __HAL_DBGMCU_FREEZE_IWDG();
+  MX_IWDG_Init();
+  watchdog_run(watchdog_refresh);
+#else
+  (void)MX_IWDG_Init;   /* the watchdog stays off in this build */
+#endif
+  for(;;)
+  {
+    osDelay(1000);
+  }
+  /* USER CODE END StartWatchDogTask */
 }
 
  /* MPU Configuration */

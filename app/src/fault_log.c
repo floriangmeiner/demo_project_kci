@@ -28,6 +28,7 @@ void fault_log_clear(fault_log_t *log)
   log->hfsr = 0u;
   log->mmfar = 0u;
   log->bfar = 0u;
+  log->late = 0u;
   log->check = compute_check(log);
 }
 
@@ -44,6 +45,15 @@ void fault_log_save(fault_log_t *log, uint32_t source,
   log->hfsr = regs->hfsr;
   log->mmfar = regs->mmfar;
   log->bfar = regs->bfar;
+  log->late = 0u;
+  log->check = compute_check(log);
+}
+
+void fault_log_save_watchdog(fault_log_t *log, uint32_t late)
+{
+  const fault_regs_t none = { 0u, 0u, 0u, 0u };
+  fault_log_save(log, FAULT_SOURCE_WATCHDOG, &none);
+  log->late = late;
   log->check = compute_check(log);
 }
 
@@ -116,6 +126,8 @@ const char *fault_source_name(uint32_t source)
     return "HardFault";
   case FAULT_SOURCE_MEMMANAGE:
     return "MemManage";
+  case FAULT_SOURCE_WATCHDOG:
+    return "watchdog";
   default:
     return "unknown";
   }

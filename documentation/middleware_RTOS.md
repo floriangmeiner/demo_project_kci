@@ -5,8 +5,9 @@ How FreeRTOS threads are organized on the STM32F746G-DISCO.
 Application thread names and values are from the CubeMX project
 (`kepler_demo_stm32f746g-disco.ioc`), and the generated code matches them. All
 eight threads run on the board (SystemView, Nov 27), and the free heap was
-measured then. `watchDogTask`, the ninth, was added on Dec 16 and hasn't run
-on the board yet. Stack use was measured on Dec 3; see [Measuring
+measured then. `watchDogTask`, the ninth, was added on Dec 16 and runs on the
+board: 190 of its 256 words were still free, and the free heap held at 9,520
+bytes. Stack use was measured on Dec 3; see [Measuring
 stacks](#measuring-stacks). The stack overflow and malloc-failed hooks haven't
 been triggered.
 

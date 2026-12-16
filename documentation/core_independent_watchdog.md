@@ -4,8 +4,9 @@ How the application uses the independent watchdog (`IWDG`) to reset the board
 when it crashes or hangs, and the task supervisor that decides when to
 refresh it.
 
-> **Status, Dec 16:** the code is written and builds, and the host tests
-> pass. It hasn't run on the board yet; see [Tests](#tests).
+> **Status, Dec 16:** runs on the board. A normal boot, a halt in Ozone and
+> a forced watchdog reset pass; the fault, hang and rollback tests are still
+> to run. See [Tests](#tests).
 
 ## Why
 
@@ -145,6 +146,12 @@ check and the ATECC608 probe can't trip it. Then it:
 2. calls `MX_IWDG_Init()`, which starts the watchdog;
 3. runs the supervisor loop, which never returns.
 
+**The J-Link sets it too.** Connecting J-Link Commander or Ozone sets both
+`DBG_IWDG_STOP` and `DBG_WWDG_STOP`, reading `0x1800`, so with a debugger
+attached the watchdog is frozen whatever the app does. The app's own write
+shows only after a reset with no new connect: `0x1000`. See
+[Tests](#tests).
+
 It logs `Watchdog: started, every thread checked in`. If a thread still
 hasn't checked in after 30 s (`WATCHDOG_START_MS`), it starts the watchdog
 anyway and logs a warning, and the first round then stops the refreshes. A
@@ -215,13 +222,28 @@ Watchdog: canOpenTask was late
 
 ## Tests
 
-Not run on the board yet. The plan:
+Run on Dec 16 with the normal build, `Image 0.0.1 34d711a-dirty`, flashed
+into internal flash with `make flash`.
 
-1. **Normal boot:** SystemView shows `Watchdog: started` within a few seconds
-   of `Boot complete`, the board keeps running, and the `Status` line shows
-   the free heap.
-2. **Debugging:** halt the core in Ozone for more than 4 s, then resume. The
-   board doesn't reset.
+| Test | How | Result |
+| ---- | --- | ------ |
+| 1. Normal boot | Record in SystemView, press B2, let it run past 60 s | **Pass:** `Watchdog: started, every thread checked in` at 0.50 s, no thread late in over 14 minutes. Free heap 9,520 bytes, lowest 9,520, 1,144 less than before. `watchDogTask` lowest free 190 of 256 words, 74% |
+| 1. Registers | `build/wdg_read.jlink`: `mem32 E0042008 1`, `mem32 40003004 2` | **Pass:** `IWDG_PR` 4 (÷64), `IWDG_RLR` `0x3E7` (999). `DBGMCU_APB1_FZ` `0x1800`, the J-Link's value; see [Start-up](#start-up) |
+| 2. Halt in Ozone | Attach to Running Program, Halt, wait 10 s, Continue, stop the session | **Pass:** LD1 steady and the slot LEDs solid while halted, no boot LED flashing. Uptime went on from 330 s to 870 s, and `reset_flags` still read `0x04000000`, the B2 press |
+| 2b. Unfrozen halt | `build/wdg_unfreeze.jlink`: halt, write 0 to `DBGMCU_APB1_FZ`, wait 12 s, read it again | **Pass:** the boot LEDs flashed within the wait. Afterwards `reset_flags` read `0x24000000` and `reset_reason` 1, independent watchdog, with the fault log still empty, as the supervisor never stopped. `DBGMCU_APB1_FZ` read `0x1000` after the reboot, set by the app alone |
+
+The J-Link scripts are in `build/`, which isn't tracked; each is a
+`connect` and the commands in the table. The addresses of `reset_flags` and
+`reset_reason` come from `arm-none-eabi-nm`, as in
+[core_cortexM7.md](core_cortexM7.md#fault-log-and-reset-reason).
+
+**SystemView and boot lines:** a boot's first lines wait in the RTT buffer
+until SystemView connects, so a recording started a minute after `make flash`
+still showed that boot, with `Reset: software, RCC_CSR 0x14000000`. Pressing
+B2 while recording also works, and reads `reset pin`.
+
+Still to run:
+
 3. **A fault without a debugger:** flash `MPU_TEST=1`, power cycle, and the
    board resets after each fault; the fault log counts them. Flash a normal
    build afterwards.

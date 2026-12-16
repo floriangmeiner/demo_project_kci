@@ -352,8 +352,11 @@ doesn't log it again; the registers stay for the debugger.
 **To read them with the J-Link**, without a reset:
 
 ```
-mem32 40024000 10
+mem32 40024000 A
 ```
+
+`A` is 10 words: J-Link Commander reads the count in hex, as in [J-Link
+`savebin` reads the wrong number of bytes](known_issues.md#j-link-savebin-reads-the-wrong-number-of-bytes).
 
 and `reset_flags` and `reset_reason`, with their addresses from
 `arm-none-eabi-nm build/app/kepler_demo_app.elf`. `reset_reason` is a

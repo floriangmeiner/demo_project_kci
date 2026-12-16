@@ -79,8 +79,8 @@ static void record_fault(uint32_t source);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-/* Capture the fault status registers, then halt if a debugger is attached.
- * Reads SCB registers, which the MPU never blocks, and writes to RAM and to
+/* Capture the fault status registers, then halt if a debugger is attached,
+ * or reset the board if not. Reads SCB registers, which the MPU never blocks, and writes to RAM and to
  * backup SRAM, which the MPU leaves to the privileged default map. The
  * status bits are left set, so the debugger can also read them live. */
 static void record_fault(uint32_t source)
@@ -97,10 +97,18 @@ static void record_fault(uint32_t source)
 #endif
 
   /* A breakpoint with no debugger attached would itself fault, so only stop
-   * here when one is connected */
+   * here when one is connected. Without one, reset: the fault log keeps the
+   * record, and boot stage 2 rolls back an update that faults before it's
+   * confirmed. The J-Link leaves C_DEBUGEN set after flashing until the next
+   * power cycle; until then a fault halts here instead. If the debugger
+   * resumes, the handler's loop runs until the watchdog resets the board. */
   if ((CoreDebug->DHCSR & CoreDebug_DHCSR_C_DEBUGEN_Msk) != 0U)
   {
     __BKPT(0);
+  }
+  else
+  {
+    NVIC_SystemReset();
   }
 }
 /* USER CODE END 0 */

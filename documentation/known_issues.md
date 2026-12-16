@@ -213,7 +213,9 @@ could drift from it.
 - **Cause:** J-Link Commander reads `savebin`'s byte count in hex, so `20`
   means 32 bytes. `meta.py` only accepts a record of exactly 20 bytes.
 - **Workaround:** Give the count in hex: `14` for one 20-byte record, as
-  `tools/debug/slots.sh` does.
+  `tools/debug/slots.sh` does. `mem32` and `mem8` counts are hex too: the
+  10-word fault log is `mem32 40024000 A`, and `10` reads 16 words (seen
+  Dec 16).
 - **Status:** Won't fix. It's how J-Link Commander works.
 
 The first `slots.sh show` ran into this and the zeros above at the same

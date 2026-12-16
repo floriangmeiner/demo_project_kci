@@ -106,6 +106,26 @@ static void test_marking_an_invalid_record_changes_nothing(void)
   TEST_ASSERT_EQUAL_MEMORY(&before, &log_buf, sizeof log_buf);
 }
 
+static void test_a_watchdog_stop_keeps_the_late_threads(void)
+{
+  fault_log_clear(&log_buf);
+  fault_log_save(&log_buf, FAULT_SOURCE_MEMMANAGE, &MEMMANAGE);
+  fault_log_mark_reported(&log_buf);
+  fault_log_save_watchdog(&log_buf, 0x6u);
+  TEST_ASSERT_TRUE(fault_log_valid(&log_buf));
+  TEST_ASSERT_TRUE(fault_log_unreported(&log_buf));
+  TEST_ASSERT_EQUAL_UINT32(2u, log_buf.faults);
+  TEST_ASSERT_EQUAL_UINT32(FAULT_SOURCE_WATCHDOG, log_buf.source);
+  TEST_ASSERT_EQUAL_HEX32(0x6u, log_buf.late);
+  /* The last fault's registers don't carry over */
+  TEST_ASSERT_EQUAL_HEX32(0u, log_buf.cfsr);
+  TEST_ASSERT_EQUAL_HEX32(0u, log_buf.mmfar);
+  /* and a CPU fault after it clears late */
+  fault_log_save(&log_buf, FAULT_SOURCE_HARDFAULT, &ESCALATED);
+  TEST_ASSERT_EQUAL_HEX32(0u, log_buf.late);
+  TEST_ASSERT_TRUE(fault_log_valid(&log_buf));
+}
+
 /* --- The reset reason ---------------------------------------------------- */
 
 static void test_one_flag_gives_its_reason(void)
@@ -156,6 +176,8 @@ static void test_fault_sources_have_names(void)
                            fault_source_name(FAULT_SOURCE_HARDFAULT));
   TEST_ASSERT_EQUAL_STRING("MemManage",
                            fault_source_name(FAULT_SOURCE_MEMMANAGE));
+  TEST_ASSERT_EQUAL_STRING("watchdog",
+                           fault_source_name(FAULT_SOURCE_WATCHDOG));
   TEST_ASSERT_EQUAL_STRING("unknown", fault_source_name(0u));
 }
 
@@ -170,6 +192,7 @@ int main(void)
   RUN_TEST(test_a_reported_fault_is_logged_only_once);
   RUN_TEST(test_a_half_written_record_is_not_valid);
   RUN_TEST(test_marking_an_invalid_record_changes_nothing);
+  RUN_TEST(test_a_watchdog_stop_keeps_the_late_threads);
   RUN_TEST(test_one_flag_gives_its_reason);
   RUN_TEST(test_the_most_specific_flag_wins);
   RUN_TEST(test_every_reason_has_its_own_name);

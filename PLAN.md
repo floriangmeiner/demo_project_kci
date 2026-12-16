@@ -787,7 +787,9 @@ slice doesn't need QSPI. See [system_boot.md](documentation/system_boot.md).
       Added Dec 14: today the HardFault handler records the fault and then
       loops forever, so a build that crashes before its update confirm
       waits for a manual reset before boot stage 2 rolls it back.
-      Code written Dec 16, not yet tested on the board: the `IWDG` from
+      Code written Dec 16, and on the board a normal boot, a halt in Ozone
+      and a forced watchdog reset pass; the fault, hang and rollback tests
+      are left. The `IWDG` from
       CubeMX, started by a supervisor thread, `watchDogTask`, which refreshes
       it only while four threads check in on time, with 8 host tests. See
       [core_independent_watchdog.md](documentation/core_independent_watchdog.md).
