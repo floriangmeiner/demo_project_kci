@@ -103,7 +103,7 @@ from lwIP's defaults where the `.ioc` and `lwipopts.h` don't list a setting.
 | ICMP     | Network   | Sends network status and error messages              | Makes `ping` work, which is the quickest first test of the link             |
 | UDP      | Transport | Sends individual packets, with no connection or retries | Carries telemetry and commands; a late reading is better replaced than resent |
 | TCP      | Transport | Sends a reliable, ordered byte stream over a connection | Not used by this project; on by default (see below)                         |
-| TFTP     | Application | Transfers files in small numbered blocks over UDP  | Loads signed firmware images onto the board (enabled in the `.ioc`, not started in code yet) |
+| TFTP     | Application | Transfers files in small numbered blocks over UDP  | Loads signed firmware images onto the board, only after an authenticated Update command (code written Dec 17, 2026, not yet tested on the board) |
 
 Each protocol is carried inside the one below it:
 
@@ -134,18 +134,29 @@ encrypted link above them.
 ### Loading firmware images with TFTP
 
 The Pi sends a signed image to a TFTP server in the running application, on UDP
-port 69, using lwIP's TFTP server. This is the planned design, and it's
-untested. `LWIP_TFTP` is enabled in CubeMX as of Nov 5, and `tftp_server.c` is
-in the build. Nothing calls `tftp_init` yet, so the linker leaves the server
-out. See [lwIP's TFTP server](#lwips-tftp-server) for its settings and what our
-callbacks must do.
+port 69, using lwIP's TFTP server. `LWIP_TFTP` is enabled in CubeMX as of Nov
+5. The code was written on Dec 17, 2026, in `app/src/update.c` (the rules,
+with host tests) and `app/src/update_hw.c`, and isn't tested on the board
+yet. See [lwIP's TFTP server](#lwips-tftp-server) for its settings and what our
+callbacks do, and [link_protocol.md](link_protocol.md#0x023-update) for the
+commands.
 
 ```text
-Pi: tftp put image.bin
+Ground station: Update, with the image's length, over the secured link
   |
-Application receives 512-byte blocks and writes them to the inactive QSPI slot
+linkTask erases just enough 4 KB subsectors of the slot that isn't good,
+one per pass of its loop, then turns the TFTP server on: Update report, Ready
   |
-Application asks for a restart once the transfer is complete
+Pi: tftp -m binary 10.1.1.123 -c put image.bin
+  |
+tcpip_thread writes each 512-byte block to the slot
+  |
+linkTask turns the server off, reads the slot back and hashes it with
+SHA-512: Update report, Received, with the hash
+  |
+Ground station: compares the hash with sha512sum of its file, then Install
+  |
+linkTask marks the slot pending and restarts
   |
 Boot stage 2 verifies the signature and version, then installs the image
 ```
@@ -162,7 +173,15 @@ Things to design for:
   the firmware. That's acceptable here because no secrets are stored in images.
 - **Slow flash can stall the network.** lwIP's TFTP server runs on lwIP's raw
   API, so its callbacks run in `tcpip_thread`. Erasing QSPI inside a callback
-  would block all network traffic, so erase the slot before the transfer starts.
+  would block all network traffic, so the slot is erased before the transfer
+  starts, by `linkTask`, one 4 KB subsector (at most 0.8 s) per pass of its
+  loop, checking in with the watchdog between them.
+- **The server can't check who sends.** lwIP's server calls our `open`
+  before it records the sender, so while it's on, any host on the network
+  could send the image. It's on only between Ready and the end of one
+  transfer, or 60 s. Nothing is installed without Install over the secured
+  link after the ground station has checked the hash, and boot stage 2
+  checks the signature anyway.
 - **Only the application receives images.** The bootloader has no network code,
   which keeps it small and easier to trust.
 - **An interrupted transfer must be harmless.** Only mark an update as pending
@@ -246,9 +265,9 @@ What our callbacks must do:
 
 | Callback | Must do |
 | -------- | ------- |
-| `open` | Return `NULL`, which refuses the request, unless it's a write, the mode is `octet` (compared without case) and an authenticated `update` command has turned updates on. Reads are refused, so slots can't be downloaded |
-| `write` | Write the block to the inactive slot at block number × 512. Copy with `pbuf_copy_partial`, because a packet can be split across several pbufs. Return a negative value on a flash error, which stops the transfer |
-| `close` | Compare the bytes written with the header length, read the slot back and hash it, report over the link, then turn updates off again |
+| `open` | Return `NULL`, which refuses the request, unless it's a write, the mode is `octet` (compared without case) and an authenticated Update has made the slot Ready. Reads are refused, so slots can't be downloaded |
+| `write` | Write the block to the slot after the bytes so far: lwIP calls it once per new block, in order. Copy with `pbuf_copy_partial`, because a packet can be split across several pbufs. Return a negative value on a flash error, or a block past the Length from Update, which stops the transfer |
+| `close` | Only note that the transfer ended. `linkTask` then compares the bytes written with Update's Length, reads the slot back and hashes it, reports, and turns the server off; `tftp_cleanup` can't be called from inside the callback |
 
 `tftp_init` and `tftp_cleanup` use lwIP's raw API, so call them in
 `tcpip_thread`, for example through `tcpip_callback`, not directly from

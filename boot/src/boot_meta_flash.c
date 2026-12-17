@@ -56,7 +56,10 @@ boot_meta_result_t boot_meta_store(boot_meta_t *meta)
   uint8_t raw[BOOT_META_SIZE];
   boot_meta_encode(meta, raw);
   uint32_t address = COPY_ADDRESS[target];
-  if (qspi_erase_sector(address) != QSPI_OK ||
+  /* The record is the first 20 bytes of its 64 KB sector, so erasing the
+   * 4 KB subsector it starts is enough, and takes at most 0.8 s instead
+   * of 3 s: short enough for linkTask's watchdog deadline at Install */
+  if (qspi_erase_subsector(address) != QSPI_OK ||
       qspi_program(address, raw, sizeof raw) != QSPI_OK) {
     return BOOT_META_QSPI_ERROR;
   }

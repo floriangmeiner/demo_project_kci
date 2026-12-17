@@ -30,6 +30,7 @@
 #include "watchdog.h"
 #include "monocypher.h"
 #include "rng.h"
+#include "update.h"
 
 #define RX_BUF_SIZE    128u  /* larger than any valid TC: Finish is 102 */
 #define TX_BUF_SIZE    (PKT_MAX_LEN + SEC_OVERHEAD)
@@ -52,6 +53,7 @@ static uint8_t rx_buf[RX_BUF_SIZE];
 static uint16_t seq_status;
 static uint16_t seq_ack;
 static uint16_t seq_hello_reply;
+static uint16_t seq_update_report;
 
 /* The handshake waiting for its Finish, and the session: one key and
  * sequence number per direction. Static, so they're wiped in one place. */
@@ -273,18 +275,27 @@ static void handle_command(const uint8_t *plain, size_t len)
     return;   /* a valid Keep-alive: nothing else to do */
   }
 
-  if (tc.result == PKT_RESULT_ACCEPTED &&
-      (tc.apid == PKT_APID_UPDATE || tc.apid == PKT_APID_INSTALL)) {
-    /* Firmware updates come in the next step of Slice 7 */
-    tc.result = PKT_RESULT_REFUSED;
+  /* Update and Install can still be refused here, as not possible now */
+  bool restart = false;
+  if (tc.result == PKT_RESULT_ACCEPTED) {
+    switch (tc.apid) {
+    case PKT_APID_UPDATE:
+      tc.result = update_start(tc.length);
+      break;
+    case PKT_APID_INSTALL:
+      tc.result = update_install(tc.slot);
+      restart = tc.result == PKT_RESULT_ACCEPTED;
+      break;
+    default:   /* Set outputs is the only other TC */
+      io_request_outputs(tc.mask, tc.value);
+      LOG("Link: set outputs mask 0x%02x value 0x%02x, seq %u", tc.mask,
+          tc.value, tc.seq);
+      break;
+    }
   }
 
   if (tc.result == PKT_RESULT_ACCEPTED) {
-    /* Set outputs is the only other TC */
-    io_request_outputs(tc.mask, tc.value);
     cmds_accepted++;
-    LOG("Link: set outputs mask 0x%02x value 0x%02x, seq %u", tc.mask,
-        tc.value, tc.seq);
   } else {
     cmds_rejected++;
     LOG_WARN("Link: rejected TC APID 0x%03x seq %u, result %u", tc.apid,
@@ -299,6 +310,11 @@ static void handle_command(const uint8_t *plain, size_t len)
   };
   uint8_t buf[PKT_MAX_LEN];
   send_secured(buf, pkt_encode_cmd_ack(buf, sizeof(buf), seq_ack++, &ack));
+
+  if (restart) {
+    end_session();
+    update_restart();   /* never returns */
+  }
 }
 
 /* Any TC but the handshake's must be secured, so a plain command is
@@ -456,6 +472,15 @@ void link_run(void)
       last_changes = io.input_changes;
       send_status(&io);
       next_status = now + LINK_STATUS_MS;
+    }
+
+    /* An update in progress: one erase step, or a report to send */
+    pkt_update_report_t report;
+    if (update_poll(&report)) {
+      uint8_t buf[PKT_MAX_LEN];
+      send_secured(buf, pkt_encode_update_report(buf, sizeof(buf),
+                                                 seq_update_report++,
+                                                 &report));
     }
 
     if (gs_present && now - last_valid_tc_ms >= LINK_GS_TIMEOUT_MS) {

@@ -95,8 +95,8 @@ boot_meta_result_t boot_meta_load(boot_meta_t *meta);
 /*
  * Writes meta as the next record: erases the copy that isn't the newest
  * valid one, programs the record with the next sequence number, and reads
- * it back. Sets meta->sequence to the number written. Takes about 0.1 s,
- * up to 3 s, for the sector erase.
+ * it back. Sets meta->sequence to the number written. Takes about 0.25 s,
+ * up to 0.8 s, for the erase of the record's 4 KB subsector.
  */
 boot_meta_result_t boot_meta_store(boot_meta_t *meta);
 

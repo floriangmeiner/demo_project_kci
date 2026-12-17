@@ -7,9 +7,8 @@
 #include "boot_qspi.h"
 #include "boot_update.h"
 
-/* QSPI clock = 216 MHz / (7 + 1) = 27 MHz, as CubeMX's MX_QUADSPI_Init().
- * qspi_init() takes over the peripheral from HAL, which nothing else uses. */
-#define QSPI_PRESCALER 7u
+/* qspi_init() takes over the peripheral from HAL, which nothing else
+ * uses. update_hw.c uses it too, but only once the confirm step has run. */
 
 update_confirm_report_t update_confirm_report = {
   .result = UPDATE_CONFIRM_NOT_YET,
@@ -28,7 +27,7 @@ update_confirm_result_t update_confirm(void)
 #if !APP_CONFIRM
   return finish(UPDATE_CONFIRM_DISABLED);
 #else
-  qspi_init(QSPI_PRESCALER);
+  qspi_init(APP_QSPI_PRESCALER);
 
   boot_meta_t meta;
   boot_meta_result_t r = boot_meta_load(&meta);

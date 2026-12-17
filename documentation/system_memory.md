@@ -202,6 +202,10 @@ is what erased flash reads as.
 - **Writing:** the copy that isn't the newest valid one is erased, then
   written with the next sequence number and read back. A power cut during
   the write leaves the other copy, the previous record, as the newest.
+  Since Dec 17, 2026 only the record's 4 KB subsector is erased, at most
+  0.8 s instead of 3 s for the whole sector, so `linkTask` can write the
+  record for a TFTP update within its watchdog deadline. The rest of each
+  64 KB sector stays unused.
 - **No valid copy,** as on a fresh board, means no slot is in use, and
   boot stage 2 boots the image already in internal flash.
 - **Trust:** the metadata only says where to look. Whatever it says, boot stage

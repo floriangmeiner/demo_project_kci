@@ -61,6 +61,14 @@ $(OUT)/test_fault_log: test_fault_log.c $(ROOT)/app/src/fault_log.c \
 	@mkdir -p $(@D)
 	$(HOST_CC) $(CFLAGS) -I$(ROOT)/boot/inc $(filter %.c,$^) $(LDFLAGS) -o $@
 
+# The update rules, which use the metadata and packet types from boot/inc
+# and app/inc
+$(OUT)/test_update: test_update.c $(ROOT)/app/src/update.c \
+               $(ROOT)/app/inc/update.h $(ROOT)/boot/inc/boot_meta.h \
+               $(ROOT)/app/inc/link_packet.h $(UNITY)/unity.c Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(CFLAGS) -I$(ROOT)/boot/inc $(filter %.c,$^) $(LDFLAGS) -o $@
+
 # The signed image check, with boot_vectors.c and the real Monocypher
 $(OUT)/test_boot_image: test_boot_image.c $(ROOT)/boot/src/boot_image.c \
                $(ROOT)/boot/inc/boot_image.h $(ROOT)/boot/src/boot_vectors.c \

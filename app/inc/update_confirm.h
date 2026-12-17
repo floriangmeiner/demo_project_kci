@@ -25,6 +25,11 @@
 
 #define UPDATE_CONFIRM_AFTER_MS 5000u
 
+/* qspi_init()'s prescaler in the application: QSPI clock = 216 MHz /
+ * (7 + 1) = 27 MHz, as CubeMX's MX_QUADSPI_Init(). Shared with update_hw.c,
+ * the only other user. */
+#define APP_QSPI_PRESCALER 7u
+
 typedef enum {
   UPDATE_CONFIRM_NOT_YET = 0,   /* not called yet */
   UPDATE_CONFIRM_DONE,          /* the trial slot is now the good one */
@@ -45,8 +50,8 @@ typedef struct {
 
 extern update_confirm_report_t update_confirm_report;
 
-/* Call once, from a task. Blocks while the QSPI flash erases a 64 KB
- * sector, up to 3 seconds; typically well under 1. */
+/* Call once, from a task. Blocks while the QSPI flash erases the 4 KB
+ * subsector of a metadata copy, up to 0.8 s; typically about 0.25 s. */
 update_confirm_result_t update_confirm(void);
 
 #endif /* UPDATE_CONFIRM_H */
