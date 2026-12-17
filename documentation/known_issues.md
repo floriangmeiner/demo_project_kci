@@ -261,3 +261,23 @@ the zeros were wrong too.
   that doesn't fault.
 - **Status:** Won't fix. A debugger that's attached should get the fault.
   See [core_independent_watchdog.md](core_independent_watchdog.md#faults-reset-the-board).
+
+## SystemView times across a reset are too short
+
+- **Seen:** Dec 16, 2026, in watchdog test 4
+- **Symptom:** When the board resets while SystemView records, the time
+  between the last line before the reset and the first line after it is too
+  short. In test 5 of the watchdog tests, the next boot's first line came
+  1.2 s after the hang, less than the watchdog's shortest possible timeout,
+  1.36 s, before even counting the boot stages. The next boot's first lines
+  also show the last thread that ran before the reset as their context.
+- **Cause:** Most likely, SystemView rebuilds its time base from the
+  target's timestamps when it sees them restart after a reset, and doesn't
+  count the time the target spent resetting and booting. It also keeps the
+  last thread it saw running until it sees a thread switch. Not confirmed
+  from SEGGER's documentation.
+- **Workaround:** Measure only within one boot in SystemView. Time resets
+  from the boot LEDs, or compare the gaps between the same line in two
+  boots, such as two `Reset:` lines, which include the whole cycle.
+- **Status:** Won't fix. It's how SystemView shows a target that resets.
+

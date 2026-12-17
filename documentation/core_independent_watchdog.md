@@ -262,23 +262,32 @@ until SystemView connects, so a recording started a minute after `make flash`
 still showed that boot, with `Reset: software, RCC_CSR 0x14000000`. Pressing
 B2 while recording also works, and reads `reset pin`.
 
+Test 4 ran later on Dec 16, with `Image 0.0.1 0ecad46` built with
+`WATCHDOG_TEST=n`, then the normal build of the same commit.
+`make flash WATCHDOG_TEST=n` builds a thread that stops at its check-in once
+the uptime passes 20 s, after it logs `Watchdog test n: ...`. The board then
+resets about 20 s, plus the thread's deadline, plus 2 s after each boot,
+until a normal build is flashed. The hang is in `watchdog_checkin()` in
+`app/src/watchdog_hw.c`, so no thread's own code changes.
+
+| n | What hangs | Expected | Result |
+| - | ---------- | -------- | ------ |
+| 1 | `defaultTask` blocks for good | LD1 stops. `Watchdog: defaultTask missed its 5000 ms deadline`, then after the reset `Reset: independent watchdog` and `Watchdog stop before the reset`, `defaultTask was late` | **Pass:** all six lines. LD1 stopped at about 20 s; a cycle took about 27 s |
+| 2 | `canOpenTask` blocks | The same, for `canOpenTask` and 1000 ms. LD1 keeps blinking until the reset | **Pass:** all six lines in every cycle. Hang at 19.98 s, caught at 21.01 s, 1.03 s later at the next 500 ms round. `RCC_CSR` `0x24000000`. A cycle took 22.5 s, and the fault count went up by one per stop, 1185 to 1200 |
+| 3 | `linkTask` blocks | The same, for `linkTask` and 2000 ms | **Pass:** all six lines. A cycle took roughly 20 to 24 s, counted by eye |
+| 4 | `tcpip_thread` blocks, in the supervisor's callback | The same, for `tcpip_thread`. `linkTask` may be named too, if it waits on lwIP | **Pass:** all six lines; a cycle took about 24 s. Whether `linkTask` was named too wasn't noted |
+| 5 | `defaultTask` spins, starving `watchDogTask` | No `missed its deadline` line and no new record: `Reset: independent watchdog` with nothing in the fault log, the second row of [What a reset leaves behind](#what-a-reset-leaves-behind) | **Pass:** in each cycle `Watchdog test 5` came 18 µs after `Status: up 20 s`, then nothing from `defaultTask`, `canOpenTask`, `linkTask` or `watchDogTask` until `Reset: independent watchdog`, with no `Watchdog stop before the reset`. A cycle took about 21 to 22 s |
+
+The cycle times are counted from the boot LEDs. SystemView's times across a
+reset are compressed, so they don't measure the watchdog timeout: in test 5
+the next boot's first line came 1.2 s after the spin, which is shorter than
+the shortest possible timeout, 1.36 s. Gaps within one boot are reliable. See
+[known_issues.md](known_issues.md#systemview-times-across-a-reset-are-too-short).
+In test 5 the `Reset:` lines show `defaultTask` as their context: SystemView
+keeps the last thread it saw until the next thread switch.
+
 Still to run:
 
-4. **A hang:** `make flash WATCHDOG_TEST=n` builds a thread that stops at
-   its check-in once the uptime passes 20 s. It logs `Watchdog test n: ...`
-   first. The board then resets 20 s plus the thread's deadline plus about
-   2 s after each boot, until a normal build is flashed.
-
-   | n | What hangs | Expected |
-   | - | ---------- | -------- |
-   | 1 | `defaultTask` blocks for good | LD1 stops. `Watchdog: defaultTask missed its 5000 ms deadline`, then after the reset `Reset: independent watchdog` and `Watchdog stop before the reset`, `defaultTask was late` |
-   | 2 | `canOpenTask` blocks | The same, for `canOpenTask` and 1000 ms. LD1 keeps blinking until the reset |
-   | 3 | `linkTask` blocks | The same, for `linkTask` and 2000 ms |
-   | 4 | `tcpip_thread` blocks, in the supervisor's callback | The same, for `tcpip_thread`. `linkTask` may be named too, if it waits on lwIP |
-   | 5 | `defaultTask` spins, starving `watchDogTask` | No `missed its deadline` line and no new record: `Reset: independent watchdog` with nothing in the fault log, the second row of [What a reset leaves behind](#what-a-reset-leaves-behind) |
-
-   The hang is in `watchdog_checkin()` in `app/src/watchdog_hw.c`, so no
-   thread's own code changes.
 5. **Rollback:** load a faulting build through a slot and let boot stage 2
    roll it back with no button press, the crash half of the A/B recovery
    demo.
