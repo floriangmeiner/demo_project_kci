@@ -21,6 +21,9 @@
 #define PKT_APID_SET_OUTPUTS  0x020u  /* TC */
 #define PKT_APID_CMD_ACK      0x021u  /* TM */
 #define PKT_APID_KEEPALIVE    0x022u  /* TC */
+#define PKT_APID_UPDATE       0x023u  /* TC */
+#define PKT_APID_UPDATE_REPORT 0x024u /* TM */
+#define PKT_APID_INSTALL      0x025u  /* TC */
 #define PKT_APID_HELLO        0x030u  /* TC, handshake */
 #define PKT_APID_HELLO_REPLY  0x031u  /* TM, handshake */
 #define PKT_APID_FINISH       0x032u  /* TC, handshake */
@@ -30,7 +33,18 @@
 #define PKT_SET_OUTPUTS_LEN   8u
 #define PKT_CMD_ACK_LEN       15u
 #define PKT_KEEPALIVE_LEN     7u
-#define PKT_MAX_LEN           22u   /* of the packets above */
+#define PKT_UPDATE_LEN        10u
+#define PKT_UPDATE_REPORT_LEN 80u
+#define PKT_INSTALL_LEN       7u
+#define PKT_MAX_LEN           80u   /* of the packets above */
+
+/* Update: the largest Length, the size of a QSPI slot */
+#define PKT_UPDATE_MAX_BYTES  1048576u
+/* Update report: the SHA-512's size */
+#define PKT_SHA512_LEN        64u
+/* Update report and Install: the slots */
+#define PKT_SLOT_A            0u
+#define PKT_SLOT_B            1u
 
 /* Header sizes */
 #define PKT_PRIMARY_LEN       6u
@@ -48,7 +62,19 @@ typedef enum {
   PKT_RESULT_UNKNOWN_APID = 1,
   PKT_RESULT_BAD_LENGTH   = 2,
   PKT_RESULT_BAD_VALUE    = 3,
+  PKT_RESULT_REFUSED      = 4,  /* valid, but not possible now */
 } pkt_result_t;
+
+/* State field of Update report */
+typedef enum {
+  PKT_UPDATE_READY        = 0,  /* slot erased, TFTP server on */
+  PKT_UPDATE_RECEIVED     = 1,  /* Length bytes written and read back */
+  PKT_UPDATE_ERASE_FAILED = 2,
+  PKT_UPDATE_WRITE_FAILED = 3,
+  PKT_UPDATE_INCOMPLETE   = 4,  /* ended or stopped short of Length */
+  PKT_UPDATE_TOO_LONG     = 5,  /* more than Length bytes sent */
+  PKT_UPDATE_TIMED_OUT    = 6,  /* no transfer started after Ready */
+} pkt_update_state_t;
 
 typedef struct {
   uint32_t uptime_ms;
@@ -69,6 +95,15 @@ typedef struct {
   pkt_result_t result;
 } pkt_cmd_ack_t;
 
+typedef struct {
+  uint32_t           uptime_ms;
+  pkt_update_state_t state;
+  uint8_t            slot;            /* PKT_SLOT_A or PKT_SLOT_B */
+  uint32_t           bytes_received;
+  /* Sent only with PKT_UPDATE_RECEIVED; zeros otherwise, whatever is here */
+  uint8_t            sha512[PKT_SHA512_LEN];
+} pkt_update_report_t;
+
 /* A received TC, after checking */
 typedef struct {
   uint16_t     apid;
@@ -76,6 +111,8 @@ typedef struct {
   pkt_result_t result;  /* PKT_RESULT_ACCEPTED: the fields below are valid */
   uint8_t      mask;    /* Set outputs */
   uint8_t      value;   /* Set outputs */
+  uint32_t     length;  /* Update */
+  uint8_t      slot;    /* Install */
 } pkt_tc_t;
 
 /* True if a TC that pkt_decode_tc() kept must be acknowledged: every TC but
@@ -92,6 +129,8 @@ size_t pkt_encode_status(uint8_t *buf, size_t cap, uint16_t seq,
                          const pkt_status_t *status);
 size_t pkt_encode_cmd_ack(uint8_t *buf, size_t cap, uint16_t seq,
                           const pkt_cmd_ack_t *ack);
+size_t pkt_encode_update_report(uint8_t *buf, size_t cap, uint16_t seq,
+                                const pkt_update_report_t *report);
 
 /* Writes a TM packet's primary header, for a packet of total_len bytes,
  * and its secondary header. For TM built elsewhere, such as the Hello

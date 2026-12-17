@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from kepler_ground import packets
-from kepler_ground.packets import CmdAck, Discard, Result, Status
+from kepler_ground.packets import (CmdAck, Discard, Result, Status,
+                                   UpdateReport, UpdateState)
 
 VECTORS = json.loads(
     (Path(__file__).resolve().parents[2] / "tests" / "vectors" /
@@ -44,6 +45,44 @@ def test_cmd_ack_vector_decodes():
     assert packets.decode_tm(bytes.fromhex(v["bytes"])) == CmdAck(
         seq=v["seq"], uptime_ms=v["uptime_ms"], tc_apid=v["tc_apid"],
         tc_seq=v["tc_seq"], result=Result(v["result"]))
+
+
+def test_update_report_vector_decodes():
+    v = TM["update_report"]
+    assert packets.decode_tm(bytes.fromhex(v["bytes"])) == UpdateReport(
+        seq=v["seq"], uptime_ms=v["uptime_ms"],
+        state=UpdateState(v["state"]), slot=v["slot"],
+        bytes_received=v["bytes_received"],
+        sha512=bytes.fromhex(v["sha512"]))
+
+
+def test_update_report_vector_hash_is_sha512_of_abc():
+    import hashlib
+    assert TM["update_report"]["sha512"] == hashlib.sha512(b"abc").hexdigest()
+
+
+@pytest.mark.parametrize("name", ["update", "update_whole_slot"])
+def test_update_encodes_to_vector(name):
+    v = TC[name]
+    assert (packets.encode_update(v["seq"], v["length"]) ==
+            bytes.fromhex(v["bytes"]))
+
+
+def test_install_encodes_to_vector():
+    v = TC["install"]
+    assert (packets.encode_install(v["seq"], v["slot"]) ==
+            bytes.fromhex(v["bytes"]))
+
+
+@pytest.mark.parametrize("length", [0, packets.UPDATE_MAX_BYTES + 1])
+def test_update_refuses_length_out_of_range(length):
+    with pytest.raises(ValueError):
+        packets.encode_update(0, length)
+
+
+def test_install_refuses_unknown_slot():
+    with pytest.raises(ValueError):
+        packets.encode_install(0, 2)
 
 
 def test_set_outputs_encodes_to_vector():
@@ -88,7 +127,7 @@ def with_byte(data: bytes, index: int, value: int) -> bytes:
     (with_byte(STATUS, 11, 0x82), 8),       # reserved output bit
     (with_byte(CMD_ACK, 10, 0x08), 8),      # TC APID above 11 bits
     (with_byte(CMD_ACK, 12, 0x40), 8),      # TC seq above 14 bits
-    (with_byte(CMD_ACK, 14, 4), 8),         # unknown Result
+    (with_byte(CMD_ACK, 14, 5), 8),         # unknown Result
 ])
 def test_bad_tm_is_discarded(data, check):
     with pytest.raises(Discard) as e:
@@ -99,6 +138,11 @@ def test_bad_tm_is_discarded(data, check):
 def test_rejected_ack_decodes():
     ack = packets.decode_tm(with_byte(CMD_ACK, 14, 3))
     assert ack.result is Result.BAD_VALUE
+
+
+def test_refused_ack_decodes():
+    ack = packets.decode_tm(with_byte(CMD_ACK, 14, 4))
+    assert ack.result is Result.REFUSED
 
 
 def test_sequence_count_uses_low_14_bits():

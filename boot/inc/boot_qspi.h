@@ -4,8 +4,8 @@
  *
  * For boot stage 2, which has no HAL, and later the application, so both
  * use the same code. It does only what the A/B slots need: read the ID,
- * erase 64 KB sectors, program, read, and switch to memory-mapped reads at
- * 0x90000000.
+ * erase 64 KB sectors or 4 KB subsectors, program, read, and switch to
+ * memory-mapped reads at 0x90000000.
  * Commands are on one data line, except memory-mapped reads, which use
  * quad output fast read (6Bh). The flash's configuration registers are
  * never written, because some of them survive a reset.
@@ -22,10 +22,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define QSPI_FLASH_SIZE  (16u * 1024u * 1024u)
-#define QSPI_SECTOR_SIZE 65536u
-#define QSPI_PAGE_SIZE   256u
-#define QSPI_MAPPED_BASE 0x90000000u
+#define QSPI_FLASH_SIZE     (16u * 1024u * 1024u)
+#define QSPI_SECTOR_SIZE    65536u
+#define QSPI_SUBSECTOR_SIZE 4096u
+#define QSPI_PAGE_SIZE      256u
+#define QSPI_MAPPED_BASE    0x90000000u
 
 /* READ ID's first three bytes for the N25Q128A: Micron, type, 128 Mbit */
 #define QSPI_ID_MANUFACTURER 0x20u
@@ -59,6 +60,11 @@ qspi_result_t qspi_read_id(uint8_t id[3]);
 /* Erases the 64 KB sector at address, which must be a multiple of
  * QSPI_SECTOR_SIZE. Takes up to 3 s. */
 qspi_result_t qspi_erase_sector(uint32_t address);
+
+/* Erases the 4 KB subsector at address, which must be a multiple of
+ * QSPI_SUBSECTOR_SIZE. Takes up to 0.8 s, so a caller watched by the
+ * watchdog can check in between subsectors. */
+qspi_result_t qspi_erase_subsector(uint32_t address);
 
 /* Programs length bytes into erased flash, split at page boundaries */
 qspi_result_t qspi_program(uint32_t address, const uint8_t *data,

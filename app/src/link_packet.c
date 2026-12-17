@@ -42,6 +42,12 @@ static uint16_t get_u16(const uint8_t *p)
   return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
 }
 
+static uint32_t get_u32(const uint8_t *p)
+{
+  return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+         ((uint32_t)p[2] << 8) | p[3];
+}
+
 /* A TM packet always has a secondary header */
 void pkt_put_tm_headers(uint8_t *buf, uint16_t apid, uint16_t seq,
                         size_t total_len, uint32_t uptime_ms)
@@ -85,6 +91,25 @@ size_t pkt_encode_cmd_ack(uint8_t *buf, size_t cap, uint16_t seq,
   put_u16(&d[2], (uint16_t)(ack->tc_seq & SEQ_MASK));
   d[4] = (uint8_t)ack->result;
   return PKT_CMD_ACK_LEN;
+}
+
+size_t pkt_encode_update_report(uint8_t *buf, size_t cap, uint16_t seq,
+                                const pkt_update_report_t *report)
+{
+  if (cap < PKT_UPDATE_REPORT_LEN) {
+    return 0;
+  }
+  pkt_put_tm_headers(buf, PKT_APID_UPDATE_REPORT, seq, PKT_UPDATE_REPORT_LEN,
+                     report->uptime_ms);
+  uint8_t *d = &buf[PRIMARY_LEN + SECONDARY_LEN];
+  d[0] = (uint8_t)report->state;
+  d[1] = report->slot;
+  put_u32(&d[2], report->bytes_received);
+  bool hashed = report->state == PKT_UPDATE_RECEIVED;
+  for (size_t i = 0; i < PKT_SHA512_LEN; i++) {
+    d[6u + i] = hashed ? report->sha512[i] : 0u;
+  }
+  return PKT_UPDATE_REPORT_LEN;
 }
 
 bool pkt_check_tc_frame(const uint8_t *buf, size_t len, uint16_t *apid,
@@ -134,12 +159,16 @@ bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
   tc->seq = seq;
   tc->mask = 0;
   tc->value = 0;
+  tc->length = 0;
+  tc->slot = 0;
 
   /* 6: known APID, and 7: its length */
   size_t want_len;
   switch (tc->apid) {
   case PKT_APID_SET_OUTPUTS: want_len = PKT_SET_OUTPUTS_LEN; break;
   case PKT_APID_KEEPALIVE:   want_len = PKT_KEEPALIVE_LEN;   break;
+  case PKT_APID_UPDATE:      want_len = PKT_UPDATE_LEN;      break;
+  case PKT_APID_INSTALL:     want_len = PKT_INSTALL_LEN;     break;
   default:
     tc->result = PKT_RESULT_UNKNOWN_APID;
     return true;
@@ -149,10 +178,29 @@ bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
     return true;
   }
 
-  /* 8: no reserved bits */
+  /* 8: no reserved bits, and values in range */
   const uint8_t *d = &buf[PRIMARY_LEN];
   if (tc->apid == PKT_APID_KEEPALIVE) {
     tc->result = d[0] == 0u ? PKT_RESULT_ACCEPTED : PKT_RESULT_BAD_VALUE;
+    return true;
+  }
+  if (tc->apid == PKT_APID_UPDATE) {
+    uint32_t length = get_u32(d);
+    if (length == 0u || length > PKT_UPDATE_MAX_BYTES) {
+      tc->result = PKT_RESULT_BAD_VALUE;
+      return true;
+    }
+    tc->length = length;
+    tc->result = PKT_RESULT_ACCEPTED;
+    return true;
+  }
+  if (tc->apid == PKT_APID_INSTALL) {
+    if (d[0] != PKT_SLOT_A && d[0] != PKT_SLOT_B) {
+      tc->result = PKT_RESULT_BAD_VALUE;
+      return true;
+    }
+    tc->slot = d[0];
+    tc->result = PKT_RESULT_ACCEPTED;
     return true;
   }
   if (((d[0] | d[1]) & (uint8_t)~PKT_IO_ALL) != 0u) {

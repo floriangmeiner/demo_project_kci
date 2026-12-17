@@ -15,6 +15,9 @@ APID_STATUS = 0x010       # TM
 APID_SET_OUTPUTS = 0x020  # TC
 APID_CMD_ACK = 0x021      # TM
 APID_KEEPALIVE = 0x022    # TC
+APID_UPDATE = 0x023       # TC
+APID_UPDATE_REPORT = 0x024  # TM
+APID_INSTALL = 0x025      # TC
 APID_HELLO = 0x030        # TC, handshake
 APID_HELLO_REPLY = 0x031  # TM, handshake
 APID_FINISH = 0x032       # TC, handshake
@@ -24,6 +27,9 @@ STATUS_LEN = 22
 SET_OUTPUTS_LEN = 8
 CMD_ACK_LEN = 15
 KEEPALIVE_LEN = 7
+UPDATE_LEN = 10
+UPDATE_REPORT_LEN = 80
+INSTALL_LEN = 7
 HELLO_LEN = 39
 HELLO_REPLY_LEN = 139
 FINISH_LEN = 102
@@ -32,6 +38,14 @@ FINISH_LEN = 102
 KEY_LEN = 32
 SIG_LEN = 64
 MAC_LEN = 32
+
+# Update: the largest Length, the size of a QSPI slot
+UPDATE_MAX_BYTES = 1048576
+SHA512_LEN = 64
+# Update report and Install
+SLOT_A = 0
+SLOT_B = 1
+SLOT_NAMES = {SLOT_A: "A", SLOT_B: "B"}
 
 # Inputs, Outputs, Mask and Value: the CAN module's I/O 1 to 6, as bits 0x01
 # to 0x20
@@ -60,6 +74,18 @@ class Result(enum.IntEnum):
     UNKNOWN_APID = 1
     BAD_LENGTH = 2
     BAD_VALUE = 3
+    REFUSED = 4
+
+
+class UpdateState(enum.IntEnum):
+    """State field of Update report."""
+    READY = 0
+    RECEIVED = 1
+    ERASE_FAILED = 2
+    WRITE_FAILED = 3
+    INCOMPLETE = 4
+    TOO_LONG = 5
+    TIMED_OUT = 6
 
 
 @dataclass(frozen=True)
@@ -83,6 +109,16 @@ class CmdAck:
     tc_apid: int
     tc_seq: int
     result: Result
+
+
+@dataclass(frozen=True)
+class UpdateReport:
+    seq: int
+    uptime_ms: int
+    state: UpdateState
+    slot: int
+    bytes_received: int
+    sha512: bytes   # all zeros unless state is RECEIVED
 
 
 @dataclass(frozen=True)
@@ -134,6 +170,21 @@ def encode_keepalive(seq: int) -> bytes:
     return _tc(APID_KEEPALIVE, seq, b"\x00")
 
 
+def encode_update(seq: int, length: int) -> bytes:
+    """Update: starts a firmware update of an image of length bytes."""
+    if not 1 <= length <= UPDATE_MAX_BYTES:
+        raise ValueError(f"image length {length} is not 1 to "
+                         f"{UPDATE_MAX_BYTES}")
+    return _tc(APID_UPDATE, seq, struct.pack(">I", length))
+
+
+def encode_install(seq: int, slot: int) -> bytes:
+    """Install: installs the image received into slot, SLOT_A or SLOT_B."""
+    if slot not in SLOT_NAMES:
+        raise ValueError(f"slot {slot} is not A (0) or B (1)")
+    return _tc(APID_INSTALL, seq, bytes((slot,)))
+
+
 def encode_hello(seq: int, suite: int, ephemeral_key: bytes) -> bytes:
     """Hello: the Suite and the ground's ephemeral X25519 public key."""
     if len(ephemeral_key) != KEY_LEN:
@@ -163,11 +214,12 @@ def tm_headers(apid: int, seq: int, total_len: int, uptime_ms: int) -> bytes:
 # --- Decoding TM -------------------------------------------------------------
 
 _TM_LEN = {APID_STATUS: STATUS_LEN, APID_CMD_ACK: CMD_ACK_LEN,
+           APID_UPDATE_REPORT: UPDATE_REPORT_LEN,
            APID_HELLO_REPLY: HELLO_REPLY_LEN}
 
 
 # Any TM the ground station decodes
-TM = Status | CmdAck | HelloReply
+TM = Status | CmdAck | UpdateReport | HelloReply
 
 
 def check_tm_frame(data: bytes) -> tuple[int, int]:
@@ -187,7 +239,7 @@ def check_tm_frame(data: bytes) -> tuple[int, int]:
     return ident & APID_MASK, seq_ctl & SEQ_MASK
 
 
-def decode_tm(data: bytes) -> Status | CmdAck | HelloReply:
+def decode_tm(data: bytes) -> TM:
     """Checks a plain TM packet received by the ground station, in the
     spec's order (checks 2 to 8; the caller does check 1, the sender's
     address). A secured packet is unwrapped first; see secure.py.
@@ -215,6 +267,19 @@ def decode_tm(data: bytes) -> Status | CmdAck | HelloReply:
         if (inputs | outputs) & ~IO_ALL:
             raise Discard(8, "reserved bit set in Inputs or Outputs")
         return Status(seq, uptime_ms, inputs, outputs, *counts)
+
+    if apid == APID_UPDATE_REPORT:
+        state, slot, received = struct.unpack_from(">BBI", user)
+        sha512 = bytes(user[6:])
+        try:
+            state = UpdateState(state)
+        except ValueError:
+            raise Discard(8, f"unknown update State {state}") from None
+        if slot not in SLOT_NAMES:
+            raise Discard(8, f"Slot {slot} is not A or B")
+        if state != UpdateState.RECEIVED and any(sha512):
+            raise Discard(8, f"SHA-512 sent with State {state.name}")
+        return UpdateReport(seq, uptime_ms, state, slot, received, sha512)
 
     tc_apid, tc_seq, result = struct.unpack(">HHB", user)
     if tc_apid & ~APID_MASK or tc_seq & ~SEQ_MASK:

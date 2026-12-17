@@ -32,6 +32,18 @@ static const pkt_cmd_ack_t CMD_ACK_VALUES = {
   .result = VEC_CMD_ACK_RESULT,
 };
 
+static pkt_update_report_t update_report_values(void)
+{
+  pkt_update_report_t r = {
+    .uptime_ms = VEC_UPDATE_REPORT_UPTIME_MS,
+    .state = VEC_UPDATE_REPORT_STATE,
+    .slot = VEC_UPDATE_REPORT_SLOT,
+    .bytes_received = VEC_UPDATE_REPORT_BYTES_RECEIVED,
+  };
+  memcpy(r.sha512, VEC_UPDATE_REPORT_SHA512, sizeof(r.sha512));
+  return r;
+}
+
 /* --- Encoders: shared vectors --------------------------------------------- */
 
 static void test_status_encodes_to_vector(void)
@@ -53,6 +65,18 @@ static void test_cmd_ack_encodes_to_vector(void)
   TEST_ASSERT_EQUAL_HEX8_ARRAY(VEC_CMD_ACK, buf, sizeof(VEC_CMD_ACK));
 }
 
+static void test_update_report_encodes_to_vector(void)
+{
+  pkt_update_report_t r = update_report_values();
+  uint8_t buf[PKT_MAX_LEN];
+  TEST_ASSERT_EQUAL_size_t(sizeof(VEC_UPDATE_REPORT),
+                           pkt_encode_update_report(buf, sizeof(buf),
+                                                    VEC_UPDATE_REPORT_SEQ,
+                                                    &r));
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(VEC_UPDATE_REPORT, buf,
+                               sizeof(VEC_UPDATE_REPORT));
+}
+
 /* --- Decoder: shared vectors ---------------------------------------------- */
 
 static void test_valid_tcs_are_accepted(void)
@@ -66,6 +90,8 @@ static void test_valid_tcs_are_accepted(void)
     TEST_ASSERT_EQUAL_INT_MESSAGE(PKT_RESULT_ACCEPTED, tc.result, v->name);
     TEST_ASSERT_EQUAL_HEX8_MESSAGE(v->mask, tc.mask, v->name);
     TEST_ASSERT_EQUAL_HEX8_MESSAGE(v->value, tc.value, v->name);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(v->length, tc.length, v->name);
+    TEST_ASSERT_EQUAL_HEX8_MESSAGE(v->slot, tc.slot, v->name);
   }
 }
 
@@ -153,6 +179,29 @@ static void test_encoders_write_only_their_length(void)
                               sizeof(buf) - PKT_CMD_ACK_LEN);
 }
 
+/* Only Received carries the hash: any other State sends zeros, whatever is
+ * in the struct, so a stale hash can't go out with a failure */
+static void test_update_report_sends_hash_only_when_received(void)
+{
+  pkt_update_report_t r = update_report_values();
+  r.state = PKT_UPDATE_INCOMPLETE;
+  uint8_t buf[PKT_MAX_LEN];
+  TEST_ASSERT_EQUAL_size_t(PKT_UPDATE_REPORT_LEN,
+                           pkt_encode_update_report(buf, sizeof(buf), 1, &r));
+  TEST_ASSERT_EQUAL_HEX8(PKT_UPDATE_INCOMPLETE, buf[10]);
+  TEST_ASSERT_EACH_EQUAL_HEX8(0x00, &buf[16], PKT_SHA512_LEN);
+}
+
+static void test_update_report_needs_80_bytes(void)
+{
+  pkt_update_report_t r = update_report_values();
+  uint8_t buf[PKT_MAX_LEN + 1];
+  memset(buf, 0xAA, sizeof(buf));
+  TEST_ASSERT_EQUAL_size_t(0, pkt_encode_update_report(
+                                  buf, PKT_UPDATE_REPORT_LEN - 1u, 1, &r));
+  TEST_ASSERT_EACH_EQUAL_HEX8(0xAA, buf, sizeof(buf));
+}
+
 /* --- Decoder: edge cases -------------------------------------------------- */
 
 static void assert_discarded(const uint8_t *buf, size_t len)
@@ -219,6 +268,25 @@ static void test_keepalive_with_set_outputs_length_is_rejected(void)
                   PKT_RESULT_BAD_LENGTH);
 }
 
+static void test_update_of_one_byte_is_accepted(void)
+{
+  static const uint8_t v[] = { 0x10, 0x23, 0xc0, 0x11, 0x00, 0x03, 0x00,
+                               0x00, 0x00, 0x01 };
+  pkt_tc_t tc;
+  TEST_ASSERT_TRUE(pkt_decode_tc(v, sizeof(v), &tc));
+  TEST_ASSERT_EQUAL_INT(PKT_RESULT_ACCEPTED, tc.result);
+  TEST_ASSERT_EQUAL_UINT32(1u, tc.length);
+}
+
+static void test_install_of_slot_a_is_accepted(void)
+{
+  static const uint8_t v[] = { 0x10, 0x25, 0xc0, 0x12, 0x00, 0x00, 0x00 };
+  pkt_tc_t tc;
+  TEST_ASSERT_TRUE(pkt_decode_tc(v, sizeof(v), &tc));
+  TEST_ASSERT_EQUAL_INT(PKT_RESULT_ACCEPTED, tc.result);
+  TEST_ASSERT_EQUAL_HEX8(PKT_SLOT_A, tc.slot);
+}
+
 static void test_short_set_outputs_is_rejected(void)
 {
   /* A Set outputs carrying 1 data byte, the length of a Keep-alive */
@@ -233,6 +301,7 @@ int main(void)
 
   RUN_TEST(test_status_encodes_to_vector);
   RUN_TEST(test_cmd_ack_encodes_to_vector);
+  RUN_TEST(test_update_report_encodes_to_vector);
   RUN_TEST(test_valid_tcs_are_accepted);
   RUN_TEST(test_bad_datagrams_are_discarded);
   RUN_TEST(test_bad_tcs_are_rejected);
@@ -242,6 +311,8 @@ int main(void)
   RUN_TEST(test_security_counters_stop_at_65535);
   RUN_TEST(test_encoders_write_nothing_if_buffer_too_small);
   RUN_TEST(test_encoders_write_only_their_length);
+  RUN_TEST(test_update_report_sends_hash_only_when_received);
+  RUN_TEST(test_update_report_needs_80_bytes);
 
   RUN_TEST(test_empty_datagram_is_discarded);
   RUN_TEST(test_largest_data_length_is_discarded);
@@ -249,6 +320,8 @@ int main(void)
   RUN_TEST(test_all_six_outputs_are_accepted);
   RUN_TEST(test_reserved_bit_in_value_alone_is_rejected);
   RUN_TEST(test_keepalive_with_set_outputs_length_is_rejected);
+  RUN_TEST(test_update_of_one_byte_is_accepted);
+  RUN_TEST(test_install_of_slot_a_is_accepted);
   RUN_TEST(test_short_set_outputs_is_rejected);
 
   return UNITY_END();

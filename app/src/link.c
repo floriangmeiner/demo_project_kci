@@ -273,6 +273,12 @@ static void handle_command(const uint8_t *plain, size_t len)
     return;   /* a valid Keep-alive: nothing else to do */
   }
 
+  if (tc.result == PKT_RESULT_ACCEPTED &&
+      (tc.apid == PKT_APID_UPDATE || tc.apid == PKT_APID_INSTALL)) {
+    /* Firmware updates come in the next step of Slice 7 */
+    tc.result = PKT_RESULT_REFUSED;
+  }
+
   if (tc.result == PKT_RESULT_ACCEPTED) {
     /* Set outputs is the only other TC */
     io_request_outputs(tc.mask, tc.value);

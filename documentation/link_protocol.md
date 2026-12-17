@@ -20,7 +20,9 @@ nothing.
 ## Status
 
 Draft, Dec 2, 2026, for Slice 2 (unencrypted). Slice 3 adds encryption and
-authentication; see [Security (Slice 3)](#security-slice-3).
+authentication; see [Security (Slice 3)](#security-slice-3). Dec 16 adds
+Update, Update report and Install for firmware updates over TFTP (Slice 7),
+and the Refused result.
 
 The STM32's encoder and decoder are in `app/src/link_packet.c`, tested on the
 PC against the [test vectors](#test-vectors) with `make test`. The firmware
@@ -52,7 +54,8 @@ in all capitals.
 - The STM32 is `10.1.1.123`. The ground station's address is fixed at build
   time in `app/inc/link.h`. The STM32 MUST discard datagrams from any other
   address.
-- The largest packet in this version is 16 bytes, so packets never fragment.
+- The largest packets are the Hello reply, 139 bytes, and the secured Update
+  report, 104 bytes, far below Ethernet's 1500, so packets never fragment.
 
 ## Packet structure
 
@@ -131,6 +134,9 @@ CCSDS time code (CUC or CDS), because the STM32 has no clock set to real time.
 | `0x020` | Set outputs | TC | Ground to STM32 | 8 bytes | On request |
 | `0x021` | Command acknowledgement | TM | STM32 to ground | 15 bytes | After each TC, except a valid Keep-alive |
 | `0x022` | Keep-alive | TC | Ground to STM32 | 7 bytes | Every 1 s |
+| `0x023` | Update | TC | Ground to STM32 | 10 bytes | Starts a firmware update |
+| `0x024` | Update report | TM | STM32 to ground | 80 bytes | When the slot is ready for TFTP, and when an update ends or fails |
+| `0x025` | Install | TC | Ground to STM32 | 7 bytes | Installs the image an update received |
 | `0x030` | Hello | TC | Ground to STM32 | 39 bytes | Starts the handshake; see [link_security.md](link_security.md#handshake) |
 | `0x031` | Hello reply | TM | STM32 to ground | 139 bytes | Answers a Hello |
 | `0x032` | Finish | TC | Ground to STM32 | 102 bytes | Completes the handshake. Not acknowledged |
@@ -223,8 +229,9 @@ secondary header:
 | `1` | Unknown APID |
 | `2` | Wrong Data length for the APID |
 | `3` | Invalid value, such as a reserved bit set |
+| `4` | Refused: valid, but not possible now, such as an Install with no image received |
 
-Data length is 8.
+Data length is 8. Result `4` was added on Dec 16, for Update and Install.
 
 ### 0x022 Keep-alive
 
@@ -251,6 +258,97 @@ Data length is 0, because a packet data field can't be empty.
   TC of any kind for 3000 ms, and found again at the next valid TC. In this
   version it only logs the change. What it should do then, such as turning
   the outputs off, is still to decide; see [TODO.md](../TODO.md).
+
+### 0x023 Update
+
+Starts a firmware update: the STM32 erases the slot that doesn't hold the
+last good image, then turns on its TFTP server for one transfer. See
+[peripheral_ETH.md](peripheral_ETH.md#loading-firmware-images-with-tftp).
+User data:
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++---------------------------------------------------------------+
+|                         Length (bytes)                        |
++---------------------------------------------------------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Length | 32 | The size of the signed image that will be sent, 1 to 1,048,576, the size of a slot |
+
+Data length is 3.
+
+- The STM32 acknowledges it at once, before the erase, with Result `0`. It
+  answers `3` if Length is out of range, and `4` while another update is
+  running or while an image is on trial, not yet confirmed.
+- It then erases only the 4 KB subsectors that Length needs, and sends an
+  Update report with State Ready once the TFTP server is on, or Erase failed.
+- An Update cancels an image received earlier but not yet installed.
+
+### 0x024 Update report
+
+The STM32 sends one when the slot is ready for the TFTP transfer, and one
+when the update ends, whether it succeeded or not. User data, after the
+secondary header:
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++---------------+---------------+-------------------------------+
+|     State     |     Slot      |   Bytes received (high 16)    |
++---------------+---------------+-------------------------------+
+|    Bytes received (low 16)    |    SHA-512, bytes 0 and 1     |
++-------------------------------+-------------------------------+
+|                    SHA-512, bytes 2 to 63 ...                 |
++---------------------------------------------------------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| State | 8 | See below |
+| Slot | 8 | The slot being written: `0` for A, `1` for B |
+| Bytes received | 32 | Image bytes received over TFTP so far |
+| SHA-512 | 512 | With State Received, the SHA-512 of the slot's first Length bytes, read back from the flash. Otherwise all zeros |
+
+| State | Name | Meaning |
+| ----- | ---- | ------- |
+| `0` | Ready | The slot is erased and the TFTP server is on, for one write |
+| `1` | Received | The transfer ended with exactly Length bytes, written and read back |
+| `2` | Erase failed | The erase failed; the TFTP server stays off |
+| `3` | Write failed | Programming the flash failed during the transfer |
+| `4` | Incomplete | The transfer ended, or stopped for 10 s, with fewer than Length bytes |
+| `5` | Too long | The sender sent more than Length bytes; the transfer was stopped |
+| `6` | Timed out | No transfer started within 60 s of Ready; the TFTP server is off |
+
+Data length is 73. After any State but Ready the TFTP server is off again.
+Only Received allows an Install. The ground station compares the SHA-512
+with its own hash of the file it sent before it sends Install.
+
+### 0x025 Install
+
+Installs the image the last update received. User data:
+
+```text
+ 0 1 2 3 4 5 6 7
++---------------+
+|     Slot      |
++---------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Slot | 8 | The Slot of the Update report with State Received: `0` for A, `1` for B |
+
+Data length is 0.
+
+- The STM32 answers `3` for a Slot other than `0` or `1`, and `4` unless the
+  last Update report for that Slot was Received.
+- After acknowledging it with Result `0`, the STM32 marks the slot pending in
+  the update metadata and restarts. Boot stage 2 then checks the signature
+  and version and installs the image; see
+  [system_boot.md](system_boot.md#updates-and-recovery).
 
 ## Receiving a packet
 
@@ -316,6 +414,30 @@ ms, for the Set outputs above, Result 0.
 10 22 c0 04 00 00 00
 ```
 
+**Update:** APID `0x023`, sequence count 9, Length 137,096.
+
+```text
+10 23 c0 09 00 03 00 02 17 88
+```
+
+**Update report:** APID `0x024`, sequence count 1, uptime 200000 ms, State
+Received, Slot B, 3 bytes received, and the SHA-512 of the three bytes
+`abc`, the example in FIPS 180-2.
+
+```text
+08 24 c0 01 00 49 00 03 0d 40 01 01 00 00 00 03
+dd af 35 a1 93 61 7a ba cc 41 73 49 ae 20 41 31
+12 e6 fa 4e 89 a9 7e a2 0a 9e ee e6 4b 55 d3 9a
+21 92 99 2a 27 4f c1 a8 36 ba 3c 23 a3 fe eb bd
+45 4d 44 23 64 3c e8 0e 2a 9a c9 4f a5 4c a4 9f
+```
+
+**Install:** APID `0x025`, sequence count 10, Slot B.
+
+```text
+10 25 c0 0a 00 00 01
+```
+
 **Packets that MUST be discarded**, each failing the check given:
 
 | Bytes | Fails |
@@ -336,6 +458,14 @@ ms, for the Set outputs above, Result 0.
 | `10 20 c0 0a 00 01 40 40` | 3: reserved bit set in Mask and Value |
 | `10 22 c0 05 00 00 01` | 3: Keep-alive's reserved byte isn't 0 |
 | `10 22 c0 06 00 01 00 00` | 2: Data length 1 for Keep-alive |
+| `10 23 c0 0b 00 03 00 00 00 00` | 3: Update with Length 0 |
+| `10 23 c0 0c 00 03 00 10 00 01` | 3: Update with Length 1,048,577, one byte more than a slot |
+| `10 23 c0 0d 00 02 00 02 17` | 2: Data length 2 for Update |
+| `10 25 c0 0e 00 00 02` | 3: Install with Slot 2 |
+| `10 25 c0 10 00 01 01 00` | 2: Data length 1 for Install |
+
+An Update with Length 1,048,576 exactly, `10 23 c0 0f 00 03 00 10 00 00`, is
+valid.
 
 Until Dec 7 the unknown APID example was `0x030`, which is now Hello.
 
@@ -348,6 +478,13 @@ Until Dec 7 the unknown APID example was `0x030`, which is now Hello.
 | `08 11 c0 05 00 0f 00 01 e2 40 01 02 00 03 00 01 00 04 00 02 00 01` | 6: unknown APID `0x011` |
 | `08 10 c0 05 00 09 00 01 e2 40 01 02 00 03 00 01` | 7: Data length 9 for Status, as before Dec 10 |
 | `08 10 c0 05 00 0f 00 01 e2 40 41 02 00 03 00 01 00 04 00 02 00 01` | 8: reserved bit `0x40` set in Inputs |
+| The Update report above without its last byte | 4: one byte short of Data length |
+| The Update report above with State `07` | 8: unknown State |
+| The Update report above with Slot `02` | 8: Slot isn't A or B |
+| The Update report above with State `00`, Ready | 8: SHA-512 isn't all zeros |
+
+The full bytes of the last four are in
+[tests/vectors/link_protocol.json](../tests/vectors/link_protocol.json).
 
 ## Security (Slice 3)
 

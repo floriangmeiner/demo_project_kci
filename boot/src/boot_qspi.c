@@ -18,6 +18,7 @@
 #define CMD_QUAD_OUTPUT_READ   0x6Bu
 #define CMD_READ_FLAG_STATUS   0x70u
 #define CMD_READ_ID            0x9Fu
+#define CMD_SUBSECTOR_ERASE    0x20u
 #define CMD_SECTOR_ERASE       0xD8u
 
 #define QUAD_READ_DUMMY_CYCLES 8u
@@ -28,9 +29,10 @@
 #define FLAG_PROTECTION_ERROR    0x02u
 
 /* Timeouts, from the datasheet's maximums with some margin */
-#define TIMEOUT_COMMAND_MS 10u
-#define TIMEOUT_PAGE_MS    10u    /* page program: 5 ms maximum */
-#define TIMEOUT_SECTOR_MS  4000u  /* 64 KB erase: 3 s maximum */
+#define TIMEOUT_COMMAND_MS   10u
+#define TIMEOUT_PAGE_MS      10u    /* page program: 5 ms maximum */
+#define TIMEOUT_SECTOR_MS    4000u  /* 64 KB erase: 3 s maximum */
+#define TIMEOUT_SUBSECTOR_MS 1000u  /* 4 KB erase: 0.8 s maximum */
 
 /* CCR fields */
 #define FMODE_WRITE  (0u << QUADSPI_CCR_FMODE_Pos)
@@ -233,20 +235,32 @@ qspi_result_t qspi_read_id(uint8_t id[3])
   return command(CMD_READ_ID, FMODE_READ, false, 0u, id, 3u);
 }
 
-qspi_result_t qspi_erase_sector(uint32_t address)
+static qspi_result_t erase(uint32_t instruction, uint32_t address,
+                           uint32_t size, uint32_t timeout_ms)
 {
-  if (!in_flash(address, QSPI_SECTOR_SIZE) ||
-      address % QSPI_SECTOR_SIZE != 0u) {
+  if (!in_flash(address, size) || address % size != 0u) {
     return QSPI_BAD_ARGUMENT;
   }
   qspi_result_t r = simple(CMD_WRITE_ENABLE);
   if (r == QSPI_OK) {
-    r = command(CMD_SECTOR_ERASE, FMODE_WRITE, true, address, NULL, 0u);
+    r = command(instruction, FMODE_WRITE, true, address, NULL, 0u);
   }
   if (r == QSPI_OK) {
-    r = wait_ready(TIMEOUT_SECTOR_MS);
+    r = wait_ready(timeout_ms);
   }
   return r;
+}
+
+qspi_result_t qspi_erase_sector(uint32_t address)
+{
+  return erase(CMD_SECTOR_ERASE, address, QSPI_SECTOR_SIZE,
+               TIMEOUT_SECTOR_MS);
+}
+
+qspi_result_t qspi_erase_subsector(uint32_t address)
+{
+  return erase(CMD_SUBSECTOR_ERASE, address, QSPI_SUBSECTOR_SIZE,
+               TIMEOUT_SUBSECTOR_MS);
 }
 
 qspi_result_t qspi_program(uint32_t address, const uint8_t *data,

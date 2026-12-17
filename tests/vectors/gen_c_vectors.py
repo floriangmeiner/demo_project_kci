@@ -37,12 +37,14 @@ def main(src, dst):
         "  int result;      /* for rejects */",
         "  uint8_t mask;    /* for set_outputs */",
         "  uint8_t value;",
+        "  uint32_t length; /* for update */",
+        "  uint8_t slot;    /* for install */",
         "} tc_vector_t;",
         "",
     ]
 
     tm = {t["name"]: t for t in v["tm"]}
-    for name in ("status", "cmd_ack"):
+    for name in ("status", "cmd_ack", "update_report"):
         arr, n = c_bytes(tm[name]["bytes"])
         out.append(f"static const uint8_t VEC_{name.upper()}[{n}] = {arr};")
     s, a = tm["status"], tm["cmd_ack"]
@@ -63,6 +65,16 @@ def main(src, dst):
         f"#define VEC_CMD_ACK_TC_APID {a['tc_apid']}u",
         f"#define VEC_CMD_ACK_TC_SEQ {a['tc_seq']}u",
         f"#define VEC_CMD_ACK_RESULT {a['result']}",
+    ]
+    u = tm["update_report"]
+    sha, n = c_bytes(u["sha512"])
+    out += [
+        f"#define VEC_UPDATE_REPORT_SEQ {u['seq']}u",
+        f"#define VEC_UPDATE_REPORT_UPTIME_MS {u['uptime_ms']}u",
+        f"#define VEC_UPDATE_REPORT_STATE {u['state']}",
+        f"#define VEC_UPDATE_REPORT_SLOT {u['slot']}u",
+        f"#define VEC_UPDATE_REPORT_BYTES_RECEIVED {u['bytes_received']}u",
+        f"static const uint8_t VEC_UPDATE_REPORT_SHA512[{n}] = {sha};",
         "",
     ]
 
@@ -77,7 +89,7 @@ def main(src, dst):
         out.extend(rows)
         out.extend(["};", f"#define {cname}_COUNT {len(rows)}u", ""])
 
-    fields = ("apid", "seq", "result", "mask", "value")
+    fields = ("apid", "seq", "result", "mask", "value", "length", "slot")
     table("tc", "TC_VALID", fields)
     table("stm32_discard", "TC_DISCARD", fields)
     table("stm32_reject", "TC_REJECT", fields)
