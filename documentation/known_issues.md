@@ -238,19 +238,26 @@ the zeros were wrong too.
   images in a second session.
 - **Status:** Won't fix. It's how J-Link Commander works.
 
-## A fault halts instead of resetting after a J-Link flash
+## A fault halts only while a J-Link session is connected
 
-- **Seen:** Nov 29, 2026, in the MPU tests; matters since Dec 16
-- **Symptom:** After `make flash`, a fault leaves the board stopped instead
-  of resetting it: LD1 stops blinking, and the watchdog doesn't reset it
-  either.
+- **Seen:** Dec 16, 2026, in watchdog test 3. Corrects an earlier entry,
+  which said the J-Link left `C_DEBUGEN` set after flashing until the next
+  power cycle.
+- **Symptom:** A fault halts the board while J-Link Commander, Ozone or
+  another J-Link session is connected. When the session ends, the halted
+  board resets about 2 s later, and a fault that repeats at boot becomes a reset
+  loop. After `make flash`, a fault resets the board straight away.
 - **Cause:** The fault handlers reset the board only when no debugger is
-  attached, and test that with `C_DEBUGEN` in `DHCSR`. The J-Link leaves
-  `C_DEBUGEN` set after flashing, until the next power cycle, so the handler
-  takes its breakpoint, which halts the core. `DBG_IWDG_STOP` then freezes
-  the watchdog while the core is halted.
-- **Workaround:** Power cycle the board after flashing, before testing what
-  happens after a fault. The fault log in backup SRAM is lost with it, which
-  doesn't matter before the test.
+  attached, and test that with `C_DEBUGEN` in `DHCSR`. A J-Link connect sets
+  `C_DEBUGEN`, and J-Link Commander clears it again when it exits, even when
+  the core is halted. Clearing it releases the halt, so the handler goes on
+  past its breakpoint into its loop. `DBG_IWDG_STOP` no longer applies, and
+  the watchdog resets the board. A `DHCSR` read always shows `C_DEBUGEN` set,
+  because the connect that reads it sets it; that's how the earlier entry
+  went wrong.
+- **Workaround:** None needed to test the reset without a debugger: flash and
+  disconnect, no power cycle. To catch a fault in the debugger, connect
+  before it happens and stay connected. To end a reset loop, flash a build
+  that doesn't fault.
 - **Status:** Won't fix. A debugger that's attached should get the fault.
   See [core_independent_watchdog.md](core_independent_watchdog.md#faults-reset-the-board).

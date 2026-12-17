@@ -407,9 +407,11 @@ Results on Nov 29 and 30, 2026:
 In every test, `BFAR` read the same as `MMFAR`. That's expected: on the
 Cortex-M7 they're one register, so check `MMARVALID` or `BFARVALID` in `CFSR`
 to know which kind of fault the address belongs to. After flashing, `DHCSR`
-showed `C_DEBUGEN` set, so the J-Link leaves the debugger enabled and the
-handlers take their breakpoint branch. Whether the core then stayed halted
-wasn't confirmed; `S_HALT` wasn't set when the registers were read.
+showed `C_DEBUGEN` set, which was read then as the J-Link leaving the
+debugger enabled. The watchdog tests on Dec 16 showed otherwise: the connect
+that reads `DHCSR` sets `C_DEBUGEN` itself, and J-Link Commander clears it
+when it exits. See
+[core_independent_watchdog.md](core_independent_watchdog.md#faults-reset-the-board).
 
 **Why test 5 failed at first.** Each recursion frame reserves 72 bytes in
 one step (`push {lr}`, then `sub sp, #68`), and writes only two words: the

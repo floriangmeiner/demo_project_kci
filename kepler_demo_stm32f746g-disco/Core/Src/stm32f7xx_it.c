@@ -99,9 +99,10 @@ static void record_fault(uint32_t source)
   /* A breakpoint with no debugger attached would itself fault, so only stop
    * here when one is connected. Without one, reset: the fault log keeps the
    * record, and boot stage 2 rolls back an update that faults before it's
-   * confirmed. The J-Link leaves C_DEBUGEN set after flashing until the next
-   * power cycle; until then a fault halts here instead. If the debugger
-   * resumes, the handler's loop runs until the watchdog resets the board. */
+   * confirmed. C_DEBUGEN is set only while a J-Link session is connected:
+   * J-Link Commander clears it when it exits, even after make flash. If the
+   * debugger resumes or disconnects, the handler's loop runs until the
+   * watchdog resets the board. */
   if ((CoreDebug->DHCSR & CoreDebug_DHCSR_C_DEBUGEN_Msk) != 0U)
   {
     __BKPT(0);

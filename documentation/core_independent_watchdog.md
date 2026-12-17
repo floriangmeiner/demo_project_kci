@@ -180,11 +180,14 @@ debugger is attached (`C_DEBUGEN` set in `DHCSR`). With a debugger it stops
 at a breakpoint as before; if the debugger resumes, the handler's loop runs
 until the watchdog resets the board.
 
-**After flashing with the J-Link,** `C_DEBUGEN` stays set until the next power
-cycle (see [core_cortexM7.md](core_cortexM7.md#tests)). Until then a fault
-halts at the breakpoint instead of resetting, and with `DBG_IWDG_STOP` set,
-the watchdog waits too. To test the reset without a debugger, power cycle the
-board after flashing.
+**`C_DEBUGEN` is set only while a J-Link session is connected.** The connect
+sets it, and J-Link Commander clears it when it exits, also at the end of
+`make flash`. So after a flash, a fault resets the board straight away, with
+no power cycle needed. While J-Link Commander, Ozone or another session is
+connected, a fault halts at the breakpoint, and with `DBG_IWDG_STOP` set, the
+watchdog waits too. When the session ends, the halt is released, the
+handler's loop runs, and the watchdog resets the board about 2 s later. See
+[known_issues.md](known_issues.md#a-fault-halts-only-while-a-j-link-session-is-connected).
 
 ## What a reset leaves behind
 
@@ -232,9 +235,25 @@ into internal flash with `make flash`.
 | 2. Halt in Ozone | Attach to Running Program, Halt, wait 10 s, Continue, stop the session | **Pass:** LD1 steady and the slot LEDs solid while halted, no boot LED flashing. Uptime went on from 330 s to 870 s, and `reset_flags` still read `0x04000000`, the B2 press |
 | 2b. Unfrozen halt | `build/wdg_unfreeze.jlink`: halt, write 0 to `DBGMCU_APB1_FZ`, wait 12 s, read it again | **Pass:** the boot LEDs flashed within the wait. Afterwards `reset_flags` read `0x24000000` and `reset_reason` 1, independent watchdog, with the fault log still empty, as the supervisor never stopped. `DBGMCU_APB1_FZ` read `0x1000` after the reboot, set by the app alone |
 
-The J-Link scripts are in `build/`, which isn't tracked; each is a
-`connect` and the commands in the table. The addresses of `reset_flags` and
-`reset_reason` come from `arm-none-eabi-nm`, as in
+Test 3 ran later on Dec 16, with `Image 0.0.1 82ec934` built with
+`MPU_TEST=1`, then the normal build of the same commit.
+
+| Test | How | Result |
+| ---- | --- | ------ |
+| 3. A fault without a debugger | `make flash MPU_TEST=1`, then watch the LEDs with nothing connected | **Pass:** LD1 stopped about 1 s after boot, then the RED and GREEN boot LEDs flashed as the board booted again, in a loop. No power cycle was needed: the flash leaves `C_DEBUGEN` clear |
+| 3. Fault log in the loop | `mem32 E000EDF0 1`, `mem32 40023830 1` and `mem32 40024000 A`, read three times 1 s apart | **Pass:** log valid, source 2 (MemManage), `CFSR` `0x82`, `MMFAR` `0x00000000`, 1031 faults. `DHCSR` read `0x01010001` (running, `C_DEBUGEN` set by the connect), then `0x01030003` (`S_HALT`): the next fault halted at the breakpoint |
+| 3. Session ends while halted | Let J-Link Commander exit with the core halted | **Pass:** the halt was released and the loop carried on, so exiting clears `C_DEBUGEN` |
+| 3. Report after the loop | `make flash` the normal build, record in SystemView | **Pass:** `Reset: software, RCC_CSR 0x14000000`, then `Fault before the reset: MemManage, CFSR 0x00000082 HFSR 0x00000000 MMFAR 0x00000000 BFAR 0x00000000, fault 1174`. 143 more faults since the read, one every 1.5 to 2 s |
+
+Two earlier reads during the loop showed the fault log as all zeros. Most
+likely they caught the board between a reset and the app's start: the backup
+SRAM clock, `BKPSRAMEN`, is off until the app turns it on. Read again if that
+happens.
+
+The J-Link scripts were in `build/`, which isn't tracked, and a rebuild with
+other flags can remove them; each is a `connect` and the commands in the
+table. The addresses of `reset_flags` and `reset_reason` come from
+`arm-none-eabi-nm`, as in
 [core_cortexM7.md](core_cortexM7.md#fault-log-and-reset-reason).
 
 **SystemView and boot lines:** a boot's first lines wait in the RTT buffer
@@ -244,9 +263,6 @@ B2 while recording also works, and reads `reset pin`.
 
 Still to run:
 
-3. **A fault without a debugger:** flash `MPU_TEST=1`, power cycle, and the
-   board resets after each fault; the fault log counts them. Flash a normal
-   build afterwards.
 4. **A hang:** stop one thread's check-ins, which needs a test build that
    hangs a thread on purpose. The reset reason reads `independent watchdog`
    and the fault log names the thread.
