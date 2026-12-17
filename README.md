@@ -20,8 +20,8 @@ far, on the board unless noted:
   0.5 ms.
 - **Recovery:** a fault log in backup SRAM that survives a reset, and the
   reset reason logged at start-up. A watchdog with a task supervisor resets
-  the board after a crash or a hang; both are tested on the board, and the
-  rollback test is next.
+  the board after a crash or a hang, and a crashing update is rolled back
+  with no button press. All of it is tested on the board.
 - **The link:** a hand-written CANopen master reads the Beckhoff module's
   inputs and drives its outputs, and the laptop's ground station shows them and
   sends `set` commands. The link is encrypted and authenticated, with a signed

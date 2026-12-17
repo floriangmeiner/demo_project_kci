@@ -286,8 +286,22 @@ the shortest possible timeout, 1.36 s. Gaps within one boot are reliable. See
 In test 5 the `Reset:` lines show `defaultTask` as their context: SystemView
 keeps the last thread it saw until the next thread switch.
 
-Still to run:
+Test 5 ran last on Dec 16, with `Image 0.0.1 7b17917`: the normal build
+installed from slot A, and the same commit built with `MPU_TEST=1` in slot
+B. Every image was version 0.0.1, so the version counter didn't change.
+SystemView and Ozone stayed closed during the trial: a connected J-Link
+session would have halted the board at the fault instead of resetting it.
 
-5. **Rollback:** load a faulting build through a slot and let boot stage 2
-   roll it back with no button press, the crash half of the A/B recovery
-   demo.
+| Step | How | Result |
+| ---- | --- | ------ |
+| 5. A good slot | `slots.sh load A`, then `slots.sh meta --good none --pending A --trial none` | **Pass:** installed, GREEN on, and confirmed after 5 s. `slots.sh show`: good A, internal flash a copy of slot A |
+| 5. A crash on trial | `make app MPU_TEST=1`, `slots.sh load B`, then `slots.sh meta --good A --pending B --trial none`, and hands off | **Pass:** boot stage 2 installed B, which ran with RED on and faulted about 1 s later. The fault handler reset the board, and boot stage 2 rolled back to A with no button press: GREEN on again, LD1 blinking |
+| 5. The evidence | SystemView after the rollback, then `slots.sh show` | **Pass:** `Reset: software, RCC_CSR 0x14000000` and `Fault before the reset: MemManage, CFSR 0x00000082 HFSR 0x00000000 MMFAR 0x00000000 BFAR 0x00000000, fault 2`. Metadata record 2 had good A, trial B, from the install; record 3 good A, nothing on trial, from the rollback |
+| 5. Cleanup | `make app`, `slots.sh load B` | Both slots hold the normal build; good A, B not in use |
+
+The fault count read 2, not about 1,200 as in test 4, because the board was
+power cycled in between, and backup SRAM has no battery. The other count is
+most likely a watchdog stop from test 4's reset loop, after the power cycle.
+
+This is the crash half of the A/B recovery demo: a build that crashes
+before it confirms is rolled back with nobody touching the board.

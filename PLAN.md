@@ -783,15 +783,15 @@ slice doesn't need QSPI. See [system_boot.md](documentation/system_boot.md).
       `MPU_TEST=1` fault was kept across the reset and logged once by the
       next build. See [Fault log and reset
       reason](documentation/core_cortexM7.md#fault-log-and-reset-reason).
-- [ ] Add a watchdog, so a crashed or hung application resets on its own.
-      Added Dec 14: today the HardFault handler records the fault and then
-      loops forever, so a build that crashes before its update confirm
-      waits for a manual reset before boot stage 2 rolls it back.
-      Code written Dec 16, and on the board a normal boot, a halt in Ozone,
-      a forced watchdog reset, a fault without a debugger and five kinds of
-      hang pass; the rollback test is left. The `IWDG` from CubeMX, started by a
-      supervisor thread, `watchDogTask`, which refreshes it only while four
-      threads check in on time, with 8 host tests. See
+- [x] Add a watchdog, so a crashed or hung application resets on its own.
+      Added Dec 14: the HardFault handler recorded the fault and then
+      looped forever, so a build that crashed before its update confirm
+      waited for a manual reset before boot stage 2 rolled it back.
+      Done Dec 16: the `IWDG` from CubeMX, started by a supervisor thread,
+      `watchDogTask`, which refreshes it only while four threads check in
+      on time, with 8 host tests. On the board a normal boot, a halt in
+      Ozone, a forced watchdog reset, a fault without a debugger, five kinds
+      of hang and a rollback of a crashing update all pass. See
       [core_independent_watchdog.md](documentation/core_independent_watchdog.md).
   - Start the independent watchdog (`IWDG`) in the application, and refresh
     it from a low-priority task only while the other tasks show they're
@@ -1118,6 +1118,8 @@ When applying, use the posting's title: "Embedded Software Designer".
   thread has checked in. `watchDogTask` runs at `osPriorityLow`, the lowest
   level CubeMX offers, shared with `linkTask`. See
   [core_independent_watchdog.md](documentation/core_independent_watchdog.md).
+  All five board tests passed the same day, the last a crashing update in
+  slot B that was rolled back to slot A with no button press.
 
 - **Dec 13, 2026:** Started Slice 6 ahead of Slice 4's boot attack demos and
   flash protection, which stay open for the Dec 18 milestone. The QSPI flash

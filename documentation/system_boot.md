@@ -205,8 +205,9 @@ back.
 Since Dec 16, a build that crashes or hangs resets by itself: the fault
 handlers reset the board after saving the fault, and the independent
 watchdog resets it after a hang. The rollback then follows with no button
-press. This hasn't been tested on the board yet. See
-[core_independent_watchdog.md](core_independent_watchdog.md).
+press. Tested on the board on Dec 16, 2026, with an `MPU_TEST=1` build
+pending in slot B; see
+[core_independent_watchdog.md](core_independent_watchdog.md#tests).
 
 The version counter isn't raised while a slot is on trial, so the previous
 image can still be restored. After the confirm, the next boot raises it to
@@ -238,6 +239,7 @@ On Dec 14, 2026, starting with version 2 good in slot B and the counter at
 | Reset after that | Rolled back (action 2) | Version 3 from slot A ran again, with nothing on trial |
 | Sector 5 erased with the J-Link | Restored the good slot (action 3) | Version 3 from slot A ran again |
 | Metadata cleared, then version 3 with one byte changed loaded into internal flash | Refused it (result 6, bad signature); no good slot, so no restore (action 0) | Stopped, with the LEDs alternating |
+| Dec 16: an `MPU_TEST=1` build pending in slot B, with good A | Installed it, then rolled back (action 2) after the crash | The build faulted about 1 s in, the fault handler reset the board, and slot A ran again with no button press. See [core_independent_watchdog.md](core_independent_watchdog.md#tests) |
 
 An install of the 131,936-byte application took 7.0 s from reset to the
 jump, against 2.8 s for a normal boot: the image is checked twice, and the
