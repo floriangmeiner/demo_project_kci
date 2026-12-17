@@ -112,6 +112,37 @@ size_t pkt_encode_update_report(uint8_t *buf, size_t cap, uint16_t seq,
   return PKT_UPDATE_REPORT_LEN;
 }
 
+size_t pkt_encode_slots_report(uint8_t *buf, size_t cap, uint16_t seq,
+                               const pkt_slots_report_t *report)
+{
+  if (cap < PKT_SLOTS_REPORT_LEN) {
+    return 0;
+  }
+  pkt_put_tm_headers(buf, PKT_APID_SLOTS_REPORT, seq, PKT_SLOTS_REPORT_LEN,
+                     report->uptime_ms);
+  uint8_t *d = &buf[PRIMARY_LEN + SECONDARY_LEN];
+  put_u32(&d[0], report->counter);
+  d[4] = report->running;
+  d[5] = report->good;
+  d[6] = report->pending;
+  d[7] = report->trial;
+  for (size_t i = 0; i < PKT_IMAGE_COUNT; i++) {
+    const pkt_image_t *img = &report->images[i];
+    uint8_t *e = &d[8u + i * 30u];
+    bool any = img->kind == PKT_IMAGE_FORMAT_1 ||
+               img->kind == PKT_IMAGE_BUILD_ID;
+    bool build_id = img->kind == PKT_IMAGE_BUILD_ID;
+    e[0] = any ? img->kind : PKT_IMAGE_NONE;
+    e[1] = build_id && img->dirty ? 1u : 0u;
+    put_u32(&e[2], any ? img->version : 0u);
+    put_u32(&e[6], any ? img->program_size : 0u);
+    for (size_t j = 0; j < PKT_COMMIT_LEN; j++) {
+      e[10u + j] = build_id ? img->commit[j] : 0u;
+    }
+  }
+  return PKT_SLOTS_REPORT_LEN;
+}
+
 bool pkt_check_tc_frame(const uint8_t *buf, size_t len, uint16_t *apid,
                         uint16_t *seq)
 {
@@ -169,6 +200,7 @@ bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
   case PKT_APID_KEEPALIVE:   want_len = PKT_KEEPALIVE_LEN;   break;
   case PKT_APID_UPDATE:      want_len = PKT_UPDATE_LEN;      break;
   case PKT_APID_INSTALL:     want_len = PKT_INSTALL_LEN;     break;
+  case PKT_APID_SLOTS:       want_len = PKT_SLOTS_LEN;       break;
   default:
     tc->result = PKT_RESULT_UNKNOWN_APID;
     return true;
@@ -180,7 +212,7 @@ bool pkt_decode_tc(const uint8_t *buf, size_t len, pkt_tc_t *tc)
 
   /* 8: no reserved bits, and values in range */
   const uint8_t *d = &buf[PRIMARY_LEN];
-  if (tc->apid == PKT_APID_KEEPALIVE) {
+  if (tc->apid == PKT_APID_KEEPALIVE || tc->apid == PKT_APID_SLOTS) {
     tc->result = d[0] == 0u ? PKT_RESULT_ACCEPTED : PKT_RESULT_BAD_VALUE;
     return true;
   }

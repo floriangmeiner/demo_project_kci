@@ -44,7 +44,7 @@ def main(src, dst):
     ]
 
     tm = {t["name"]: t for t in v["tm"]}
-    for name in ("status", "cmd_ack", "update_report"):
+    for name in ("status", "cmd_ack", "update_report", "slots_report"):
         arr, n = c_bytes(tm[name]["bytes"])
         out.append(f"static const uint8_t VEC_{name.upper()}[{n}] = {arr};")
     s, a = tm["status"], tm["cmd_ack"]
@@ -75,8 +75,27 @@ def main(src, dst):
         f"#define VEC_UPDATE_REPORT_SLOT {u['slot']}u",
         f"#define VEC_UPDATE_REPORT_BYTES_RECEIVED {u['bytes_received']}u",
         f"static const uint8_t VEC_UPDATE_REPORT_SHA512[{n}] = {sha};",
-        "",
     ]
+    r = tm["slots_report"]
+    out += [
+        f"#define VEC_SLOTS_REPORT_SEQ {r['seq']}u",
+        f"#define VEC_SLOTS_REPORT_UPTIME_MS {r['uptime_ms']}u",
+        f"#define VEC_SLOTS_REPORT_COUNTER {r['counter']}u",
+        f"#define VEC_SLOTS_REPORT_RUNNING {r['running']}u",
+        f"#define VEC_SLOTS_REPORT_GOOD {r['good']}u",
+        f"#define VEC_SLOTS_REPORT_PENDING {r['pending']}u",
+        f"#define VEC_SLOTS_REPORT_TRIAL {r['trial']}u",
+        "/* kind, dirty, version, program_size, then the commit */",
+        "static const struct {",
+        "  uint8_t kind; int dirty; uint32_t version; uint32_t size;",
+        "  uint8_t commit[20];",
+        "} VEC_SLOTS_REPORT_IMAGES[3] = {",
+    ]
+    for img in r["images"]:
+        c, _ = c_bytes(img["commit"])
+        out.append(f"  {{ {img['kind']}, {int(img['dirty'])}, "
+                   f"{img['version']}u, {img['size']}u, {c} }},")
+    out += ["};", ""]
 
     def table(key, cname, fields):
         rows = []

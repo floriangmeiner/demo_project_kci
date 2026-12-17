@@ -77,6 +77,38 @@ static void test_update_report_encodes_to_vector(void)
                                sizeof(VEC_UPDATE_REPORT));
 }
 
+static pkt_slots_report_t slots_report_values(void)
+{
+  pkt_slots_report_t r = {
+    .uptime_ms = VEC_SLOTS_REPORT_UPTIME_MS,
+    .counter = VEC_SLOTS_REPORT_COUNTER,
+    .running = VEC_SLOTS_REPORT_RUNNING,
+    .good = VEC_SLOTS_REPORT_GOOD,
+    .pending = VEC_SLOTS_REPORT_PENDING,
+    .trial = VEC_SLOTS_REPORT_TRIAL,
+  };
+  for (size_t i = 0; i < PKT_IMAGE_COUNT; i++) {
+    r.images[i].kind = VEC_SLOTS_REPORT_IMAGES[i].kind;
+    r.images[i].dirty = VEC_SLOTS_REPORT_IMAGES[i].dirty != 0;
+    r.images[i].version = VEC_SLOTS_REPORT_IMAGES[i].version;
+    r.images[i].program_size = VEC_SLOTS_REPORT_IMAGES[i].size;
+    memcpy(r.images[i].commit, VEC_SLOTS_REPORT_IMAGES[i].commit,
+           PKT_COMMIT_LEN);
+  }
+  return r;
+}
+
+static void test_slots_report_encodes_to_vector(void)
+{
+  pkt_slots_report_t r = slots_report_values();
+  uint8_t buf[PKT_MAX_LEN];
+  TEST_ASSERT_EQUAL_size_t(sizeof(VEC_SLOTS_REPORT),
+                           pkt_encode_slots_report(buf, sizeof(buf),
+                                                   VEC_SLOTS_REPORT_SEQ, &r));
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(VEC_SLOTS_REPORT, buf,
+                               sizeof(VEC_SLOTS_REPORT));
+}
+
 /* --- Decoder: shared vectors ---------------------------------------------- */
 
 static void test_valid_tcs_are_accepted(void)
@@ -202,6 +234,31 @@ static void test_update_report_needs_80_bytes(void)
   TEST_ASSERT_EACH_EQUAL_HEX8(0xAA, buf, sizeof(buf));
 }
 
+/* Fields an image's Kind doesn't have go out as zeros, so stale bytes in
+ * the struct can't break the spec's rules */
+static void test_slots_report_zeros_what_kind_lacks(void)
+{
+  pkt_slots_report_t r = slots_report_values();
+  r.images[PKT_IMAGE_SLOT_A].kind = PKT_IMAGE_NONE;   /* version etc. set */
+  r.images[PKT_IMAGE_SLOT_B].dirty = true;            /* format 1 */
+  memset(r.images[PKT_IMAGE_SLOT_B].commit, 0xAA, PKT_COMMIT_LEN);
+  uint8_t buf[PKT_MAX_LEN];
+  pkt_encode_slots_report(buf, sizeof(buf), 3, &r);
+  TEST_ASSERT_EACH_EQUAL_HEX8(0x00, &buf[48], 30);    /* slot A */
+  TEST_ASSERT_EQUAL_HEX8(PKT_IMAGE_FORMAT_1, buf[78]);
+  TEST_ASSERT_EQUAL_HEX8(0x00, buf[79]);              /* no dirty flag */
+  TEST_ASSERT_EACH_EQUAL_HEX8(0x00, &buf[88], PKT_COMMIT_LEN);
+}
+
+static void test_slots_report_unknown_kind_goes_as_none(void)
+{
+  pkt_slots_report_t r = slots_report_values();
+  r.images[PKT_IMAGE_INTERNAL].kind = 7u;
+  uint8_t buf[PKT_MAX_LEN];
+  pkt_encode_slots_report(buf, sizeof(buf), 3, &r);
+  TEST_ASSERT_EACH_EQUAL_HEX8(0x00, &buf[18], 30);
+}
+
 /* --- Decoder: edge cases -------------------------------------------------- */
 
 static void assert_discarded(const uint8_t *buf, size_t len)
@@ -302,6 +359,7 @@ int main(void)
   RUN_TEST(test_status_encodes_to_vector);
   RUN_TEST(test_cmd_ack_encodes_to_vector);
   RUN_TEST(test_update_report_encodes_to_vector);
+  RUN_TEST(test_slots_report_encodes_to_vector);
   RUN_TEST(test_valid_tcs_are_accepted);
   RUN_TEST(test_bad_datagrams_are_discarded);
   RUN_TEST(test_bad_tcs_are_rejected);
@@ -313,6 +371,8 @@ int main(void)
   RUN_TEST(test_encoders_write_only_their_length);
   RUN_TEST(test_update_report_sends_hash_only_when_received);
   RUN_TEST(test_update_report_needs_80_bytes);
+  RUN_TEST(test_slots_report_zeros_what_kind_lacks);
+  RUN_TEST(test_slots_report_unknown_kind_goes_as_none);
 
   RUN_TEST(test_empty_datagram_is_discarded);
   RUN_TEST(test_largest_data_length_is_discarded);

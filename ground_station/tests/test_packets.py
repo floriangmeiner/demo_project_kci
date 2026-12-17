@@ -85,6 +85,26 @@ def test_install_refuses_unknown_slot():
         packets.encode_install(0, 2)
 
 
+def test_slots_report_vector_decodes():
+    v = TM["slots_report"]
+    r = packets.decode_tm(bytes.fromhex(v["bytes"]))
+    assert isinstance(r, packets.SlotsReport)
+    assert (r.seq, r.uptime_ms, r.counter) == (v["seq"], v["uptime_ms"],
+                                               v["counter"])
+    assert (r.running, r.good, r.pending, r.trial) == (
+        v["running"], v["good"], v["pending"], v["trial"])
+    for img, want in zip((r.internal, r.slot_a, r.slot_b), v["images"]):
+        assert img == packets.Image(packets.ImageKind(want["kind"]),
+                                    want["dirty"], want["version"],
+                                    want["size"],
+                                    bytes.fromhex(want["commit"]))
+
+
+def test_slots_encodes_to_vector():
+    v = TC["slots"]
+    assert packets.encode_slots(v["seq"]) == bytes.fromhex(v["bytes"])
+
+
 def test_set_outputs_encodes_to_vector():
     v = TC["set_outputs"]
     assert (packets.encode_set_outputs(v["seq"], v["mask"], v["value"]) ==

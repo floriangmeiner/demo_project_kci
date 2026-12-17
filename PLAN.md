@@ -266,7 +266,7 @@ The CANopen module and the outputs' behavior on link loss are still open; see
 | -     | 3     | Dec 7            | Secure link and link attacks            | 3 to 4       | In progress |
 | 1     | 4     | Dec 14           | Signed boot; **core milestone Dec 18**  | 4            | In progress |
 | 2     | 6     | Jan 4            | QSPI A/B slots and recovery             | 3            | In progress |
-| 3     | 7     | Jan 11           | Firmware updates over TFTP              | 1.5          | Not started |
+| 3     | 7     | Jan 11           | Firmware updates over TFTP              | 1.5          | In progress |
 | 4     | 8     | Jan 11           | ATECC608 device identity                | 2            | Not started |
 | 5     | 9     | Jan 18           | Build demo video, docs and video        | 2, plus the deferred Slice 3 items | Not started |
 | 6     | 5     | Dec 21           | CANopen monitoring                      | 2            | Not started |
@@ -929,7 +929,7 @@ good one. Record a clip.
 
 ## Slice 7 (week of Jan 11): Firmware Updates over TFTP
 
-**Estimate:** 1.5 working days. **Status:** Not started
+**Estimate:** 1.5 working days. **Status:** In progress, parked Dec 17
 
 **Done when:** the ground station sends a signed image over TFTP, and the board
 installs and runs it. Record a clip.
@@ -952,6 +952,31 @@ installs and runs it. Record a clip.
       is](documentation/system_threat_model.md#how-likely-the-erase-is).
 
 **Notes:**
+
+- **Parked Dec 17** on branch `tftp_loading`. Done so far:
+  - QSPI subsector erase, and the Update, Update report and Install packets.
+  - The board side of the update: erase with watchdog check-ins, TFTP
+    receive, read-back SHA-512, Install and restart (`app/src/update.c`,
+    `update_hw.c`, `link.c`), with host tests.
+  - The Slots and Slots report packets: spec, test vectors, and the C and
+    Python codecs. Nothing sends or answers them yet.
+
+  None of the board code is flashed or tested yet. To pick up, in order:
+  1. Slots query, board side: `update_slots()` fills a Slots report from
+     the metadata, the running slot, the version counter and the three
+     image headers. Refuse it before the confirm and from Ready until the
+     transfer ends. Answer it in `link.c`.
+  2. Slots query, ground side: `send_slots` in `link.py`, a `slots` request
+     in the daemon (store acks for all APIDs, not only Set outputs), the
+     `kepler-ground slots` command, and names for `0x026` and `0x027` in
+     `tools/wireshark/kepler_link.lua`.
+  3. `kepler-ground update image.bin`: send Update, wait for Ready, run
+     `tftp -m binary <board> -c put image.bin` (`tftp-hpa`), wait for
+     Received, compare the SHA-512 with the file's, then send Install.
+  4. Board tests: an update from A to B, a bad image refused, an
+     interrupted transfer, and the Update gate demo.
+  5. Boot stage 2 on the board still erases a whole sector for the
+     metadata. Reflash it so it uses the 4 KB subsector erase too.
 
 ## Slice 8 (week of Jan 11): ATECC608 Device Identity
 

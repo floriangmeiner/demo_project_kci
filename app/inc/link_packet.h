@@ -24,6 +24,8 @@
 #define PKT_APID_UPDATE       0x023u  /* TC */
 #define PKT_APID_UPDATE_REPORT 0x024u /* TM */
 #define PKT_APID_INSTALL      0x025u  /* TC */
+#define PKT_APID_SLOTS        0x026u  /* TC */
+#define PKT_APID_SLOTS_REPORT 0x027u  /* TM */
 #define PKT_APID_HELLO        0x030u  /* TC, handshake */
 #define PKT_APID_HELLO_REPLY  0x031u  /* TM, handshake */
 #define PKT_APID_FINISH       0x032u  /* TC, handshake */
@@ -36,7 +38,9 @@
 #define PKT_UPDATE_LEN        10u
 #define PKT_UPDATE_REPORT_LEN 80u
 #define PKT_INSTALL_LEN       7u
-#define PKT_MAX_LEN           80u   /* of the packets above */
+#define PKT_SLOTS_LEN         7u
+#define PKT_SLOTS_REPORT_LEN  108u
+#define PKT_MAX_LEN           108u  /* of the packets above */
 
 /* Update: the largest Length, the size of a QSPI slot */
 #define PKT_UPDATE_MAX_BYTES  1048576u
@@ -45,6 +49,17 @@
 /* Update report and Install: the slots */
 #define PKT_SLOT_A            0u
 #define PKT_SLOT_B            1u
+#define PKT_SLOT_NONE         0xFFu   /* Slots report only */
+
+/* Slots report: the images, in this order, and each one's Kind */
+#define PKT_IMAGE_INTERNAL    0u
+#define PKT_IMAGE_SLOT_A      1u
+#define PKT_IMAGE_SLOT_B      2u
+#define PKT_IMAGE_COUNT       3u
+#define PKT_IMAGE_NONE        0u   /* erased, or not a signed image */
+#define PKT_IMAGE_FORMAT_1    1u   /* signed, no build ID */
+#define PKT_IMAGE_BUILD_ID    2u   /* signed, with a build ID */
+#define PKT_COMMIT_LEN        20u
 
 /* Header sizes */
 #define PKT_PRIMARY_LEN       6u
@@ -95,6 +110,25 @@ typedef struct {
   pkt_result_t result;
 } pkt_cmd_ack_t;
 
+/* One image in a Slots report, as its header says */
+typedef struct {
+  uint8_t  kind;                   /* PKT_IMAGE_NONE, _FORMAT_1, _BUILD_ID */
+  bool     dirty;                  /* with PKT_IMAGE_BUILD_ID only */
+  uint32_t version;                /* MAJOR << 24 | MINOR << 16 | PATCH */
+  uint32_t program_size;
+  uint8_t  commit[PKT_COMMIT_LEN]; /* with PKT_IMAGE_BUILD_ID only */
+} pkt_image_t;
+
+typedef struct {
+  uint32_t    uptime_ms;
+  uint32_t    counter;   /* the version counter */
+  uint8_t     running;   /* PKT_SLOT_A, PKT_SLOT_B or PKT_SLOT_NONE */
+  uint8_t     good;
+  uint8_t     pending;
+  uint8_t     trial;
+  pkt_image_t images[PKT_IMAGE_COUNT];
+} pkt_slots_report_t;
+
 typedef struct {
   uint32_t           uptime_ms;
   pkt_update_state_t state;
@@ -131,6 +165,10 @@ size_t pkt_encode_cmd_ack(uint8_t *buf, size_t cap, uint16_t seq,
                           const pkt_cmd_ack_t *ack);
 size_t pkt_encode_update_report(uint8_t *buf, size_t cap, uint16_t seq,
                                 const pkt_update_report_t *report);
+/* Writes zeros for the fields an image's Kind doesn't have, whatever is in
+ * the struct */
+size_t pkt_encode_slots_report(uint8_t *buf, size_t cap, uint16_t seq,
+                               const pkt_slots_report_t *report);
 
 /* Writes a TM packet's primary header, for a packet of total_len bytes,
  * and its secondary header. For TM built elsewhere, such as the Hello

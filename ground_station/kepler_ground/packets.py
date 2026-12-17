@@ -18,6 +18,8 @@ APID_KEEPALIVE = 0x022    # TC
 APID_UPDATE = 0x023       # TC
 APID_UPDATE_REPORT = 0x024  # TM
 APID_INSTALL = 0x025      # TC
+APID_SLOTS = 0x026        # TC
+APID_SLOTS_REPORT = 0x027  # TM
 APID_HELLO = 0x030        # TC, handshake
 APID_HELLO_REPLY = 0x031  # TM, handshake
 APID_FINISH = 0x032       # TC, handshake
@@ -30,6 +32,8 @@ KEEPALIVE_LEN = 7
 UPDATE_LEN = 10
 UPDATE_REPORT_LEN = 80
 INSTALL_LEN = 7
+SLOTS_LEN = 7
+SLOTS_REPORT_LEN = 108
 HELLO_LEN = 39
 HELLO_REPLY_LEN = 139
 FINISH_LEN = 102
@@ -46,6 +50,10 @@ SHA512_LEN = 64
 SLOT_A = 0
 SLOT_B = 1
 SLOT_NAMES = {SLOT_A: "A", SLOT_B: "B"}
+# Slots report: no slot
+SLOT_NONE = 0xFF
+COMMIT_LEN = 20
+IMAGE_LEN = 30
 
 # Inputs, Outputs, Mask and Value: the CAN module's I/O 1 to 6, as bits 0x01
 # to 0x20
@@ -121,6 +129,36 @@ class UpdateReport:
     sha512: bytes   # all zeros unless state is RECEIVED
 
 
+class ImageKind(enum.IntEnum):
+    """Kind field of an image in Slots report."""
+    NONE = 0       # erased, or not a signed image
+    FORMAT_1 = 1   # signed, no build ID
+    BUILD_ID = 2   # signed, with a build ID
+
+
+@dataclass(frozen=True)
+class Image:
+    kind: ImageKind
+    dirty: bool
+    version: int        # MAJOR << 24 | MINOR << 16 | PATCH
+    program_size: int
+    commit: bytes       # all zeros unless kind is BUILD_ID
+
+
+@dataclass(frozen=True)
+class SlotsReport:
+    seq: int
+    uptime_ms: int
+    counter: int
+    running: int        # SLOT_A, SLOT_B or SLOT_NONE
+    good: int
+    pending: int
+    trial: int
+    internal: Image
+    slot_a: Image
+    slot_b: Image
+
+
 @dataclass(frozen=True)
 class HelloReply:
     """The STM32's answer to a Hello. raw is the whole packet, which goes
@@ -185,6 +223,11 @@ def encode_install(seq: int, slot: int) -> bytes:
     return _tc(APID_INSTALL, seq, bytes((slot,)))
 
 
+def encode_slots(seq: int) -> bytes:
+    """Slots: asks for a Slots report."""
+    return _tc(APID_SLOTS, seq, b"\x00")
+
+
 def encode_hello(seq: int, suite: int, ephemeral_key: bytes) -> bytes:
     """Hello: the Suite and the ground's ephemeral X25519 public key."""
     if len(ephemeral_key) != KEY_LEN:
@@ -215,11 +258,28 @@ def tm_headers(apid: int, seq: int, total_len: int, uptime_ms: int) -> bytes:
 
 _TM_LEN = {APID_STATUS: STATUS_LEN, APID_CMD_ACK: CMD_ACK_LEN,
            APID_UPDATE_REPORT: UPDATE_REPORT_LEN,
+           APID_SLOTS_REPORT: SLOTS_REPORT_LEN,
            APID_HELLO_REPLY: HELLO_REPLY_LEN}
 
 
 # Any TM the ground station decodes
-TM = Status | CmdAck | UpdateReport | HelloReply
+TM = Status | CmdAck | UpdateReport | SlotsReport | HelloReply
+
+
+def _decode_image(field: bytes) -> Image:
+    kind, flags, version, size = struct.unpack_from(">BBII", field)
+    commit = bytes(field[10:])
+    try:
+        kind = ImageKind(kind)
+    except ValueError:
+        raise Discard(8, f"unknown image Kind {kind}") from None
+    if flags & ~0x01:
+        raise Discard(8, f"reserved bit set in image Flags 0x{flags:02x}")
+    if kind == ImageKind.NONE and (flags or version or size or any(commit)):
+        raise Discard(8, "image of Kind 0 has fields set")
+    if kind == ImageKind.FORMAT_1 and (flags or any(commit)):
+        raise Discard(8, "image of Kind 1 has Flags or Commit set")
+    return Image(kind, bool(flags & 0x01), version, size, commit)
 
 
 def check_tm_frame(data: bytes) -> tuple[int, int]:
@@ -280,6 +340,16 @@ def decode_tm(data: bytes) -> TM:
         if state != UpdateState.RECEIVED and any(sha512):
             raise Discard(8, f"SHA-512 sent with State {state.name}")
         return UpdateReport(seq, uptime_ms, state, slot, received, sha512)
+
+    if apid == APID_SLOTS_REPORT:
+        counter, *slots = struct.unpack_from(">IBBBB", user)
+        for s in slots:
+            if s not in SLOT_NAMES and s != SLOT_NONE:
+                raise Discard(8, f"slot {s} is not A, B or none")
+        images = [_decode_image(user[8 + i * IMAGE_LEN:
+                                     8 + (i + 1) * IMAGE_LEN])
+                  for i in range(3)]
+        return SlotsReport(seq, uptime_ms, counter, *slots, *images)
 
     tc_apid, tc_seq, result = struct.unpack(">HHB", user)
     if tc_apid & ~APID_MASK or tc_seq & ~SEQ_MASK:

@@ -22,7 +22,8 @@ nothing.
 Draft, Dec 2, 2026, for Slice 2 (unencrypted). Slice 3 adds encryption and
 authentication; see [Security (Slice 3)](#security-slice-3). Dec 16 adds
 Update, Update report and Install for firmware updates over TFTP (Slice 7),
-and the Refused result.
+the Refused result, and Slots and Slots report, a read-only view of the
+images on the board. The firmware doesn't answer Slots yet (Dec 17).
 
 The STM32's encoder and decoder are in `app/src/link_packet.c`, tested on the
 PC against the [test vectors](#test-vectors) with `make test`. The firmware
@@ -54,8 +55,8 @@ in all capitals.
 - The STM32 is `10.1.1.123`. The ground station's address is fixed at build
   time in `app/inc/link.h`. The STM32 MUST discard datagrams from any other
   address.
-- The largest packets are the Hello reply, 139 bytes, and the secured Update
-  report, 104 bytes, far below Ethernet's 1500, so packets never fragment.
+- The largest packets are the Hello reply, 139 bytes, and the secured Slots
+  report, 132 bytes, far below Ethernet's 1500, so packets never fragment.
 
 ## Packet structure
 
@@ -137,6 +138,8 @@ CCSDS time code (CUC or CDS), because the STM32 has no clock set to real time.
 | `0x023` | Update | TC | Ground to STM32 | 10 bytes | Starts a firmware update |
 | `0x024` | Update report | TM | STM32 to ground | 80 bytes | When the slot is ready for TFTP, and when an update ends or fails |
 | `0x025` | Install | TC | Ground to STM32 | 7 bytes | Installs the image an update received |
+| `0x026` | Slots | TC | Ground to STM32 | 7 bytes | On request |
+| `0x027` | Slots report | TM | STM32 to ground | 108 bytes | Answers a Slots |
 | `0x030` | Hello | TC | Ground to STM32 | 39 bytes | Starts the handshake; see [link_security.md](link_security.md#handshake) |
 | `0x031` | Hello reply | TM | STM32 to ground | 139 bytes | Answers a Hello |
 | `0x032` | Finish | TC | Ground to STM32 | 102 bytes | Completes the handshake. Not acknowledged |
@@ -350,6 +353,86 @@ Data length is 0.
   and version and installs the image; see
   [system_boot.md](system_boot.md#updates-and-recovery).
 
+### 0x026 Slots
+
+Asks what images the board holds. Read-only: it changes nothing. User
+data:
+
+```text
+ 0 1 2 3 4 5 6 7
++---------------+
+|   Reserved    |
++---------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Reserved | 8 | MUST be 0 |
+
+Data length is 0. The STM32 acknowledges it, then sends a Slots report. It
+answers `4`, Refused, before its confirm step has run, about 5 s after
+start-up, and while a TFTP transfer could be writing a slot: from Ready
+until the transfer ends.
+
+### 0x027 Slots report
+
+The images in internal flash and in the two QSPI slots, as their headers
+say, and the update metadata: the same as the top of `slots.sh show`,
+without the J-Link. The signatures aren't checked; boot stage 2 checks an
+image before it installs or runs it. User data, after the secondary
+header:
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++---------------------------------------------------------------+
+|                        Version counter                        |
++---------------+---------------+---------------+---------------+
+|    Running    |     Good      |    Pending    |     Trial     |
++---------------+---------------+---------------+---------------+
+|           Image: internal flash, 30 bytes, see below ...      |
++---------------------------------------------------------------+
+|           Image: QSPI slot A, 30 bytes ...                    |
++---------------------------------------------------------------+
+|           Image: QSPI slot B, 30 bytes ...                    |
++---------------------------------------------------------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Version counter | 32 | The lowest version boot stage 2 accepts, as MAJOR << 24, MINOR << 16, PATCH |
+| Running | 8 | The slot the running image came from: `0` A, `1` B, or `0xFF` for neither, as after `make flash` |
+| Good | 8 | The good slot in the update metadata, coded the same way |
+| Pending | 8 | The pending slot, coded the same way |
+| Trial | 8 | The slot on trial, coded the same way |
+
+Each image is:
+
+```text
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++---------------+---------------+-------------------------------+
+|     Kind      |     Flags     |       Version (high 16)       |
++---------------+---------------+-------------------------------+
+|       Version (low 16)        |    Program size (high 16)     |
++-------------------------------+-------------------------------+
+|    Program size (low 16)      |    Commit, bytes 0 and 1      |
++-------------------------------+-------------------------------+
+|                   Commit, bytes 2 to 19 ...                   |
++---------------------------------------------------------------+
+```
+
+| Field | Bits | Value |
+| ----- | ---- | ----- |
+| Kind | 8 | `0` no image: erased, or not a signed image's header. `1` an image with header format 1, which has no build ID. `2` an image with a build ID |
+| Flags | 8 | Bit 7 (`0x01`): built from a tree with changes Git didn't have, "dirty". Other bits 0 |
+| Version | 32 | The version in the header, coded as Version counter |
+| Program size | 32 | The program's size in the header, without the header and signature |
+| Commit | 160 | The Git commit it was built from, with Kind `2` |
+
+Data length is 101. With Kind `0` every other field of the image is 0, and
+with Kind `1` Flags and Commit are 0.
+
 ## Receiving a packet
 
 A receiver MUST check, in this order, and discard the packet without an
@@ -438,6 +521,29 @@ dd af 35 a1 93 61 7a ba cc 41 73 49 ae 20 41 31
 10 25 c0 0a 00 00 01
 ```
 
+**Slots:** APID `0x026`, sequence count 17.
+
+```text
+10 26 c0 11 00 00 00
+```
+
+**Slots report:** APID `0x027`, sequence count 3, uptime 300000 ms, version
+counter 0.0.1, running from slot A, good A, nothing pending or on trial.
+Internal flash and slot A hold the same image: Kind `2`, version 0.0.1,
+136,520 bytes of program, commit `7b17917a0c3e5d2f4b6a8c9d0e1f2a3b4c5d6e7f`,
+not dirty. Slot B holds an image with header format 1: version 0.0.4,
+133,660 bytes.
+
+```text
+08 27 c0 03 00 65 00 04 93 e0 00 00 00 01 00 00
+ff ff 02 00 00 00 00 01 00 02 15 48 7b 17 91 7a
+0c 3e 5d 2f 4b 6a 8c 9d 0e 1f 2a 3b 4c 5d 6e 7f
+02 00 00 00 00 01 00 02 15 48 7b 17 91 7a 0c 3e
+5d 2f 4b 6a 8c 9d 0e 1f 2a 3b 4c 5d 6e 7f 01 00
+00 00 00 04 00 02 0a 1c 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00
+```
+
 **Packets that MUST be discarded**, each failing the check given:
 
 | Bytes | Fails |
@@ -463,6 +569,8 @@ dd af 35 a1 93 61 7a ba cc 41 73 49 ae 20 41 31
 | `10 23 c0 0d 00 02 00 02 17` | 2: Data length 2 for Update |
 | `10 25 c0 0e 00 00 02` | 3: Install with Slot 2 |
 | `10 25 c0 10 00 01 01 00` | 2: Data length 1 for Install |
+| `10 26 c0 12 00 00 01` | 3: Slots' reserved byte isn't 0 |
+| `10 26 c0 13 00 01 00 00` | 2: Data length 1 for Slots |
 
 An Update with Length 1,048,576 exactly, `10 23 c0 0f 00 03 00 10 00 00`, is
 valid.
@@ -482,8 +590,12 @@ Until Dec 7 the unknown APID example was `0x030`, which is now Hello.
 | The Update report above with State `07` | 8: unknown State |
 | The Update report above with Slot `02` | 8: Slot isn't A or B |
 | The Update report above with State `00`, Ready | 8: SHA-512 isn't all zeros |
+| The Slots report above with Running `02` | 8: Running isn't A, B or none |
+| The Slots report above with slot B's Kind `03` | 8: unknown Kind |
+| The Slots report above with slot B's Flags `01` | 8: Kind `1` with the dirty flag |
+| The Slots report above with slot B's Kind `00` | 8: Kind `0` with a version |
 
-The full bytes of the last four are in
+The full bytes of the last eight are in
 [tests/vectors/link_protocol.json](../tests/vectors/link_protocol.json).
 
 ## Security (Slice 3)
