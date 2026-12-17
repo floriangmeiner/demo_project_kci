@@ -26,8 +26,47 @@ static bool tcpip_running(void)
   return running;
 }
 
+#if defined(WATCHDOG_TEST) && WATCHDOG_TEST
+#if WATCHDOG_TEST < 1 || WATCHDOG_TEST > 5
+#error "WATCHDOG_TEST must be 0 (off) or 1 to 5"
+#endif
+/* The watchdog test: a debug aid only. Once the uptime passes
+ * WATCHDOG_TEST_AFTER_MS, the chosen thread stops at its next check-in.
+ * 1 to 4 block thread WATCHDOG_TEST - 1 for good, as a deadlock would, so
+ * the supervisor names it. 5 makes defaultTask spin instead, which starves
+ * watchDogTask itself, so the watchdog resets with no record. See
+ * documentation/core_independent_watchdog.md#tests. */
+#define WATCHDOG_TEST_AFTER_MS 20000u
+
+static void watchdog_test(watchdog_id_t id)
+{
+  const watchdog_id_t victim =
+      (WATCHDOG_TEST == 5) ? WATCHDOG_DEFAULT
+                           : (watchdog_id_t)(WATCHDOG_TEST - 1);
+  if (id != victim || osKernelGetTickCount() < WATCHDOG_TEST_AFTER_MS) {
+    return;
+  }
+#if WATCHDOG_TEST == 5
+  LOG_WARN("Watchdog test 5: %s spins, starving watchDogTask",
+           watchdog_name(id));
+  for (;;) {
+    __NOP();
+  }
+#else
+  LOG_WARN("Watchdog test %u: %s stops checking in",
+           (unsigned)WATCHDOG_TEST, watchdog_name(id));
+  for (;;) {
+    osDelay(osWaitForever);
+  }
+#endif
+}
+#endif
+
 void watchdog_checkin(watchdog_id_t id)
 {
+#if defined(WATCHDOG_TEST) && WATCHDOG_TEST
+  watchdog_test(id);
+#endif
   uint32_t now = osKernelGetTickCount();
   taskENTER_CRITICAL();
   watchdog_state_checkin(&state, id, now);

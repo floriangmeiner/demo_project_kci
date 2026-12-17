@@ -9,6 +9,11 @@
 #   FW_SYSVIEW=0   build without SystemView tracing and logging
 #   MPU_TEST=n     build MPU violation test n (1 to 5) into defaultTask;
 #                  0, the default, builds none. See app/inc/mpu_test.h
+#   WATCHDOG_TEST=n  hang a thread 20 s after boot, so the watchdog resets
+#                  the board: 1 defaultTask, 2 canOpenTask, 3 linkTask,
+#                  4 tcpip_thread, or 5 defaultTask spinning, which starves
+#                  watchDogTask. 0, the default, builds none. See
+#                  app/src/watchdog_hw.c
 #   ATECC_PROBE=1  run the read-only ATECC608 probe once in canOpenTask;
 #                  0, the default, builds none. See app/inc/atecc_probe.h
 #   CAN_SMOKE=1    run the CAN smoke test in canOpenTask; it never returns.
@@ -132,6 +137,10 @@ FW_DEFS += -DUSER_VECT_TAB_ADDRESS \
 # MPU violation tests: a debug aid only, never in a release build
 MPU_TEST ?= 0
 FW_DEFS  += -DMPU_TEST=$(MPU_TEST)
+
+# Watchdog test: hangs a thread on purpose, a debug aid only
+WATCHDOG_TEST ?= 0
+FW_DEFS       += -DWATCHDOG_TEST=$(WATCHDOG_TEST)
 
 # ATECC608 bring-up probe: read-only, a debug aid only
 ATECC_PROBE ?= 0

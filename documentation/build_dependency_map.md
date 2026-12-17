@@ -185,7 +185,8 @@ flowchart LR
   path, the version and the image's place to `sign_flags.txt`. So
   `make APP_VERSION=2` signs the same `.bin` again.
 - **The application's settings:** `MPU_TEST=n` builds one MPU violation
-  test into `defaultTask`; `CAN_SMOKE=1` the CAN smoke test and
+  test into `defaultTask`; `WATCHDOG_TEST=n` hangs one thread at its
+  watchdog check-in; `CAN_SMOKE=1` the CAN smoke test and
   `ATECC_PROBE=1` the read-only ATECC608 probe into `canOpenTask`;
   `FW_SYSVIEW=0` leaves the SEGGER sources out; `LINK_TEST_KEY=0` leaves the
   device's test seed out of `link_keys.h`. Each is 0, or 1 for the last two,

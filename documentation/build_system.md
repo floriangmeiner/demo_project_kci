@@ -65,6 +65,7 @@ Run these from the repo root.
 | Delete the build output | `make clean` |
 | Build without SystemView tracing | `make FW_SYSVIEW=0` |
 | Flash MPU violation test n (1 to 5) | `make flash MPU_TEST=n`; see [Tests](core_cortexM7.md#tests) |
+| Flash watchdog test n (1 to 5), a thread that hangs | `make flash WATCHDOG_TEST=n`; see [Tests](core_independent_watchdog.md#tests) |
 | Flash the CAN smoke test | `make flash CAN_SMOKE=1`; see [Smoke test](peripheral_CAN.md#smoke-test) |
 | Flash the read-only ATECC608 probe | `make flash ATECC_PROBE=1`; see [ATECC608 wiring](../PLAN.md#atecc608-wiring) |
 | Build without the software test identity key | `make LINK_TEST_KEY=0`; see [Link keys](#link-keys) |
@@ -795,6 +796,7 @@ They match the generated Makefile's, with the additions marked **Added**.
 | Defines | `USE_HAL_DRIVER`, `STM32F746xx` | From CubeMX |
 | SystemView switch | `-DFW_SYSVIEW=1` | **Added**, in `app/Makefile`'s `FW_DEFS`, for every file. `make FW_SYSVIEW=0` turns tracing off |
 | MPU test switch | `-DMPU_TEST=0` | **Added**, in `FW_DEFS`. `make MPU_TEST=n` builds violation test n; 0 builds none |
+| Watchdog test switch | `-DWATCHDOG_TEST=0` | **Added**, in `FW_DEFS`. `make WATCHDOG_TEST=n` hangs one thread 20 s after boot; 0 builds none |
 | CAN smoke test switch | `-DCAN_SMOKE=0` | **Added**, in `FW_DEFS`. `make CAN_SMOKE=1` runs the smoke test in `canOpenTask`; 0 builds none |
 | ATECC608 probe switch | `-DATECC_PROBE=0` | **Added**, in `FW_DEFS`. `make ATECC_PROBE=1` runs the read-only probe once in `canOpenTask`; 0 builds none |
 | Test identity key switch | `-DLINK_TEST_KEY=1` | **Added**, in `FW_DEFS`. 1 builds in the software test key; `make LINK_TEST_KEY=0` leaves it out. See [Link keys](#link-keys) |

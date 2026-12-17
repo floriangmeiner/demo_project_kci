@@ -169,6 +169,7 @@ next reset still rolls an update back.
 | Normal, `make` | On |
 | Release, `FW_SYSVIEW=0` | On. The app code only checks that `FW_SYSVIEW` is defined |
 | `MPU_TEST=n` | On. The fault handler resets the board, see below |
+| `WATCHDOG_TEST=n` | On. One thread hangs 20 s after boot, see [Tests](#tests) |
 | `CAN_SMOKE=1` | Off. The smoke test takes over `canOpenTask`, which then never checks in |
 | CubeMX's own build | Off. It has no check-ins |
 
@@ -263,9 +264,21 @@ B2 while recording also works, and reads `reset pin`.
 
 Still to run:
 
-4. **A hang:** stop one thread's check-ins, which needs a test build that
-   hangs a thread on purpose. The reset reason reads `independent watchdog`
-   and the fault log names the thread.
+4. **A hang:** `make flash WATCHDOG_TEST=n` builds a thread that stops at
+   its check-in once the uptime passes 20 s. It logs `Watchdog test n: ...`
+   first. The board then resets 20 s plus the thread's deadline plus about
+   2 s after each boot, until a normal build is flashed.
+
+   | n | What hangs | Expected |
+   | - | ---------- | -------- |
+   | 1 | `defaultTask` blocks for good | LD1 stops. `Watchdog: defaultTask missed its 5000 ms deadline`, then after the reset `Reset: independent watchdog` and `Watchdog stop before the reset`, `defaultTask was late` |
+   | 2 | `canOpenTask` blocks | The same, for `canOpenTask` and 1000 ms. LD1 keeps blinking until the reset |
+   | 3 | `linkTask` blocks | The same, for `linkTask` and 2000 ms |
+   | 4 | `tcpip_thread` blocks, in the supervisor's callback | The same, for `tcpip_thread`. `linkTask` may be named too, if it waits on lwIP |
+   | 5 | `defaultTask` spins, starving `watchDogTask` | No `missed its deadline` line and no new record: `Reset: independent watchdog` with nothing in the fault log, the second row of [What a reset leaves behind](#what-a-reset-leaves-behind) |
+
+   The hang is in `watchdog_checkin()` in `app/src/watchdog_hw.c`, so no
+   thread's own code changes.
 5. **Rollback:** load a faulting build through a slot and let boot stage 2
    roll it back with no button press, the crash half of the A/B recovery
    demo.
